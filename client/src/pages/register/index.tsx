@@ -98,8 +98,8 @@ export default function RegisterPage() {
               <Input.Password className="login-input-wrapper" prefix={<IconLock />} placeholder="请再次输入密码" />
             </Form.Item>
 
-            <Form.Item field="remark" label="申请说明 (选填)">
-              <Input.TextArea className="login-input-wrapper" placeholder="例如：我是软件工程X班的张三，学号123456" autoSize={{ minRows: 2, maxRows: 4 }} />
+            <Form.Item field="remark" label="申请说明 (选填，最好填下，管理员比较懒可能审核会有些慢)">
+              <Input.TextArea className="login-input-wrapper" placeholder="我最近在学习算法，如果你不给我通过的话，我会给你一个无法拒绝的理由（教父音XD）" autoSize={{ minRows: 2, maxRows: 4 }} />
             </Form.Item>
 
             <div style={{ display: "flex", justifyContent: "center", marginBottom: 20 }}>
