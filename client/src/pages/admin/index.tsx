@@ -1,4 +1,5 @@
 import { Tabs, Typography } from "@arco-design/web-react";
+import { useSearchParams } from "react-router-dom";
 import { IconApps, IconList, IconFile, IconSound, IconUser, IconRobot, IconMessage, IconSettings } from "@arco-design/web-react/icon";
 import AdminProblemsPage from "./problems";
 import AdminListsPage from "./lists";
@@ -14,6 +15,11 @@ import AdminMcpPage from "./mcp";
 export default function AdminPage() {
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === "ADMIN";
+  const [searchParams, setSearchParams] = useSearchParams();
+  const allowedTabs = isAdmin
+    ? ["problems", "lists", "solutions", "feedback", "announcements", "users", "ai", "mcp"]
+    : ["problems", "lists", "solutions", "feedback", "users"];
+  const requestedTab = searchParams.get("tab") || "problems";
 
   return (
     <div style={{ padding: "32px 24px", maxWidth: 1400, margin: "0 auto", minHeight: "80vh" }}>
@@ -22,7 +28,11 @@ export default function AdminPage() {
       </Typography.Title>
       
       <Tabs 
-        defaultActiveTab="problems" 
+        activeTab={allowedTabs.includes(requestedTab) ? requestedTab : "problems"}
+        onChange={(tab) => setSearchParams((params) => {
+          params.set("tab", tab);
+          return params;
+        })}
         tabPosition="left" 
         size="large"
         animation
@@ -76,7 +86,7 @@ export default function AdminPage() {
           </Tabs.TabPane>
         )}
 
-        {isAdmin && (
+        {(isAdmin || user?.role === "TEACHER") && (
           <Tabs.TabPane 
             key="users" 
             title={<div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 15 }}><IconUser /> 用户管理</div>}

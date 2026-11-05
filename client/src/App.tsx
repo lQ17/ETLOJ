@@ -4,6 +4,7 @@ import { Layout, Spin } from "@arco-design/web-react";
 import AppHeader from "./components/AppHeader";
 import AppFooter from "./components/AppFooter";
 import ScrollToTop from "./components/ScrollToTop";
+import RegistrationReminder from "./components/RegistrationReminder";
 import HomePage from "./pages/home";
 import { useAuthStore } from "./stores/auth";
 
@@ -165,6 +166,7 @@ function App() {
   return (
     <Layout style={{ minHeight: "100vh" }}>
       <ScrollToTop />
+      <RegistrationReminder />
       <AppHeader />
       <Content
         className={`page-main-content ${isDetailPage ? "is-detail-page" : ""} ${feedbackCompact ? "is-feedback-share" : ""}`}

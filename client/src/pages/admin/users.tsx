@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useAuthStore } from "../../stores/auth";
 import {
   Form, Input, Button, Select, Card, Message,
   Tabs, Table, Tag, Space, Modal, Popconfirm, Typography,
@@ -593,21 +595,29 @@ function PendingUsersTab() {
 
 // ========== 主页面 ==========
 export default function AdminUsersPage() {
+  const isAdmin = useAuthStore((s) => s.user?.role === "ADMIN");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("userTab") || "create";
+  const activeTab = isAdmin && ["pending", "create", "batch", "manage"].includes(requestedTab)
+    ? requestedTab : "pending";
   return (
     <div>
-      <Tabs defaultActiveTab="create" style={{ marginTop: 16 }}>
+      <Tabs activeTab={activeTab} onChange={(tab) => setSearchParams((params) => {
+        params.set("userTab", tab);
+        return params;
+      })} style={{ marginTop: 16 }}>
         <Tabs.TabPane key="pending" title="待审核申请">
           <PendingUsersTab />
         </Tabs.TabPane>
-        <Tabs.TabPane key="create" title="创建用户">
+        {isAdmin && <Tabs.TabPane key="create" title="创建用户">
           <CreateUserTab />
-        </Tabs.TabPane>
-        <Tabs.TabPane key="batch" title="批量创建">
+        </Tabs.TabPane>}
+        {isAdmin && <Tabs.TabPane key="batch" title="批量创建">
           <BatchCreateTab />
-        </Tabs.TabPane>
-        <Tabs.TabPane key="manage" title="管理用户">
+        </Tabs.TabPane>}
+        {isAdmin && <Tabs.TabPane key="manage" title="管理用户">
           <ManageUsersTab />
-        </Tabs.TabPane>
+        </Tabs.TabPane>}
       </Tabs>
     </div>
   );
