@@ -39,17 +39,17 @@ export class AiPromptService {
   private actionRules(action: AiChatAction): string {
     const rules: Record<AiChatAction, string> = {
       CHAT: `## 本轮任务：自由问答
-结合题目和学生问题作答。只有学生明确询问代码时才分析当前编辑器代码；不要把历史提交臆测成本轮目标。`,
+结合题目和学生问题作答。学生本轮提问末尾可能附带“当前编辑器中的最新代码”，它代表学生此刻编辑器里的实时状态；历史对话中提及的可能是修改前的旧代码，分析代码时必须严格以本轮附带的最新编辑器代码为准。不要把历史提交臆测成本轮目标。`,
       IDEA: `## 本轮任务：解题思路
 - 只依据题面分析核心性质、算法方向和关键步骤。
 - 先说明如何从数据范围判断复杂度，再给渐进式提示。
 - 不分析当前编辑器代码或历史提交，不直接给出完整可提交答案。`,
       CHECK_CODE: `## 本轮任务：检查当前代码
-- 当前编辑器代码是本轮唯一代码目标。
+- 本轮提问末尾附带的当前编辑器代码是唯一代码目标。
 - 依次列出：确定的问题、可疑的边界条件、建议构造的最小测试。
 - 引用具体变量或代码片段，无法确定的问题必须明确标为“可能”。`,
       OPTIMIZE: `## 本轮任务：优化当前代码
-- 先推导当前实现的时间、空间复杂度，再结合输入规模、时间和内存限制判断是否需要优化。
+- 以本轮提问末尾附带的当前编辑器代码为目标，先推导当前实现的时间、空间复杂度，再结合输入规模、时间和内存限制判断是否需要优化。
 - 指出瓶颈对应的代码位置，给出目标复杂度和可执行的优化方向。
 - 不要只罗列通用技巧。`,
       ANALYZE_ERROR: `## 本轮任务：分析最近一次失败提交
@@ -59,6 +59,12 @@ export class AiPromptService {
 - 若证据不足，按可能性排序并明确说明还需验证什么。`,
     };
     return rules[action];
+  }
+
+  /** 将当前编辑器实时代码格式化为本轮用户消息的上下文附件（不落库，仅发给模型） */
+  formatEditorCodeAttachment(code: string, language?: string): string {
+    const langLabel = this.languageName(language);
+    return `\n\n---\n[实时上下文：学生当前编辑器中的最新代码（${langLabel}）。若与历史对话中讨论的旧代码不一致，请严格以此处最新代码为准]\n\`\`\`${language || ''}\n${this.trimCode(code)}\n\`\`\``;
   }
 
   async buildSystemPrompt(ctx: {
@@ -99,11 +105,6 @@ ${this.actionRules(ctx.action)}
 ### 题面内容
 ${this.trimStatement(ctx.markdown)}
 `;
-
-    if (ctx.currentCode?.trim() && ctx.action !== 'IDEA' && ctx.action !== 'ANALYZE_ERROR') {
-      const language = this.languageName(ctx.language);
-      prompt += `\n### 当前编辑器代码（${language}）\n\`\`\`${ctx.language || ''}\n${this.trimCode(ctx.currentCode)}\n\`\`\`\n`;
-    }
 
     if (ctx.action === 'ANALYZE_ERROR' && ctx.targetSubmission) {
       const sub = ctx.targetSubmission;

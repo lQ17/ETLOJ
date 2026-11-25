@@ -308,6 +308,26 @@ export class AiConversationService {
         }))
         .filter((m) => m.content.trim());
 
+      // 将最新编辑器代码附加到最后一条 user 消息末尾（仅发给模型，不写入 DB 历史），
+      // 避免多轮对话中被历史 assistant 对旧代码的分析锚定。
+      const shouldAttachEditorCode =
+        action !== 'IDEA' &&
+        action !== 'ANALYZE_ERROR' &&
+        Boolean(dto.currentCode?.trim());
+      if (shouldAttachEditorCode) {
+        for (let i = historyForLlm.length - 1; i >= 0; i--) {
+          if (historyForLlm[i].role === 'user') {
+            historyForLlm[i] = {
+              ...historyForLlm[i],
+              content:
+                historyForLlm[i].content +
+                this.promptService.formatEditorCodeAttachment(dto.currentCode!, dto.language),
+            };
+            break;
+          }
+        }
+      }
+
       // 7. 调用 OpenAI 兼容 API（上下文 = system + DB 历史，不信任前端 messages）
       const llmMessages = [
         { role: 'system', content: systemPrompt },

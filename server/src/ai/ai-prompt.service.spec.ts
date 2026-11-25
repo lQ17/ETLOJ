@@ -83,5 +83,15 @@ describe('AiPromptService action-specific context', () => {
     expect(prompt).toContain('本轮任务：优化当前代码');
     expect(prompt).toContain('C++17');
     expect(prompt).not.toContain('g++14');
+    // 编辑器实时代码改为附着在最后一条 user 消息末尾，不再重复塞进 system prompt
+    expect(prompt).not.toContain('int main() {}');
+  });
+
+  it('formats editor code attachment with language label and override hint', () => {
+    const attachment = service.formatEditorCodeAttachment('int x = 2;', 'cpp');
+    expect(attachment).toContain('C++');
+    expect(attachment).toContain('```cpp');
+    expect(attachment).toContain('int x = 2;');
+    expect(attachment).toContain('最新代码为准');
   });
 });
