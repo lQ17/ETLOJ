@@ -1,5 +1,5 @@
 import { Button, Input, Modal } from "@arco-design/web-react";
-import { IconPlayArrow, IconExpand, IconShrink, IconDelete } from "@arco-design/web-react/icon";
+import { IconPlayArrow, IconExpand, IconShrink, IconDelete, IconEyeInvisible } from "@arco-design/web-react/icon";
 
 interface TestAreaProps {
   testInput: string;
@@ -14,6 +14,8 @@ interface TestAreaProps {
   setIsModalVisible: (v: boolean) => void;
   /** 填满父容器高度（用于可拖动分栏） */
   fillHeight?: boolean;
+  /** 点击隐藏自测栏回调 */
+  onHide?: () => void;
 }
 
 function normalizeOutput(s: string) {
@@ -138,6 +140,7 @@ export default function TestArea({
   isModalVisible,
   setIsModalVisible,
   fillHeight = false,
+  onHide,
 }: TestAreaProps) {
   return (
     <div
@@ -148,7 +151,18 @@ export default function TestArea({
           : { marginTop: 12 }),
       }}
     >
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 4, flexShrink: 0 }}>
+      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 4, marginBottom: 4, flexShrink: 0 }}>
+        {onHide && (
+          <Button
+            type="text"
+            size="mini"
+            icon={<IconEyeInvisible />}
+            onClick={onHide}
+            style={{ color: "var(--color-text-3)" }}
+          >
+            隐藏
+          </Button>
+        )}
         <Button
           type="text"
           size="mini"

@@ -115,6 +115,13 @@ export default function ProblemDetailPage() {
     return localStorage.getItem("oj_editor_codeCompletion") === "true";
   });
   const [codeCollapsed, setCodeCollapsed] = useState(() => window.innerWidth < 1024);
+  const [testAreaHidden, setTestAreaHidden] = useState(() => {
+    return localStorage.getItem("oj_test_area_hidden") === "true";
+  });
+  const handleToggleTestArea = (hidden: boolean) => {
+    setTestAreaHidden(hidden);
+    localStorage.setItem("oj_test_area_hidden", String(hidden));
+  };
 
   // 题目区 / 代码区 左右宽度比例（百分比为左侧宽度）
   const splitViewRef = useRef<HTMLDivElement>(null);
@@ -256,6 +263,9 @@ export default function ProblemDetailPage() {
   };
 
   const handleTestSample = (input: string, output: string) => {
+    if (testAreaHidden) {
+      handleToggleTestArea(false);
+    }
     setTestInput(input);
     setTestOutput(output);
     setActualOutput("");
@@ -515,6 +525,8 @@ export default function ProblemDetailPage() {
               setIsModalVisible={setIsModalVisible}
               codeCollapsed={codeCollapsed}
               onCollapse={setCodeCollapsed}
+              testAreaHidden={testAreaHidden}
+              onToggleTestArea={handleToggleTestArea}
               editorFontSize={editorFontSize}
               setEditorFontSize={setEditorFontSize}
               editorTabSize={editorTabSize}

@@ -1,6 +1,6 @@
 import { useRef, useState, useCallback, useEffect } from "react";
 import { Select, Button, Space, Tag, Card, Popover, Radio, InputNumber, Message } from "@arco-design/web-react";
-import { IconSettings, IconDown, IconRight } from "@arco-design/web-react/icon";
+import { IconSettings, IconDown, IconRight, IconEye } from "@arco-design/web-react/icon";
 import Editor from "@monaco-editor/react";
 import { langMap, statusLabel, statusColor } from "./constants";
 import { submissionApi } from "../../../api/submission";
@@ -34,6 +34,8 @@ interface CodeEditorPanelProps {
   setIsModalVisible: (v: boolean) => void;
   codeCollapsed: boolean;
   onCollapse: (v: boolean) => void;
+  testAreaHidden: boolean;
+  onToggleTestArea: (hidden: boolean) => void;
   editorFontSize: number;
   setEditorFontSize: (v: number) => void;
   editorTabSize: number;
@@ -68,6 +70,8 @@ export default function CodeEditorPanel({
   setIsModalVisible,
   codeCollapsed,
   onCollapse,
+  testAreaHidden,
+  onToggleTestArea,
   editorFontSize,
   setEditorFontSize,
   editorTabSize,
@@ -390,7 +394,8 @@ export default function CodeEditorPanel({
         {/* 代码编辑器 */}
         <div
           style={{
-            flex: `${editorHeightPercent} 1 0`,
+            position: "relative",
+            flex: testAreaHidden ? "1 1 0" : `${editorHeightPercent} 1 0`,
             border: "1px solid var(--color-border)",
             borderRadius: 4,
             overflow: "hidden",
@@ -481,41 +486,66 @@ export default function CodeEditorPanel({
               occurrencesHighlight: (resolvedTheme === DEV_CPP_THEME_ID ? false : true) as any,
             }}
           />
+          {testAreaHidden && (
+            <Button
+              type="secondary"
+              size="mini"
+              icon={<IconEye />}
+              onClick={() => onToggleTestArea(false)}
+              style={{
+                position: "absolute",
+                right: 20,
+                bottom: 12,
+                zIndex: 10,
+                background: "var(--color-bg-3)",
+                border: "1px solid var(--color-border-2)",
+                color: "var(--color-text-2)",
+                boxShadow: "0 2px 8px rgba(0, 0, 0, 0.12)",
+              }}
+            >
+              显示自测栏
+            </Button>
+          )}
         </div>
 
-        {/* 上下分栏拖动手柄 */}
-        <ResizeHandle
-          direction="row"
-          dragging={resizingVertical}
-          className="problem-v-resize-handle"
-          onPointerDown={(e) => startVerticalDrag(e, verticalSplitRef.current, "y")}
-          onDoubleClick={resetVerticalSplit}
-        />
+        {!testAreaHidden && (
+          <>
+            {/* 上下分栏拖动手柄 */}
+            <ResizeHandle
+              direction="row"
+              dragging={resizingVertical}
+              className="problem-v-resize-handle"
+              onPointerDown={(e) => startVerticalDrag(e, verticalSplitRef.current, "y")}
+              onDoubleClick={resetVerticalSplit}
+            />
 
-        {/* 输入输出测试区 */}
-        <div
-          style={{
-            flex: `${100 - editorHeightPercent} 1 0`,
-            minHeight: 100,
-            overflow: "hidden",
-            display: "flex",
-            flexDirection: "column",
-          }}
-        >
-          <TestArea
-            testInput={testInput}
-            setTestInput={setTestInput}
-            testOutput={testOutput}
-            setTestOutput={setTestOutput}
-            actualOutput={actualOutput}
-            testing={testing}
-            onTest={onTest}
-            onClear={onClear}
-            isModalVisible={isModalVisible}
-            setIsModalVisible={setIsModalVisible}
-            fillHeight
-          />
-        </div>
+            {/* 输入输出测试区 */}
+            <div
+              style={{
+                flex: `${100 - editorHeightPercent} 1 0`,
+                minHeight: 100,
+                overflow: "hidden",
+                display: "flex",
+                flexDirection: "column",
+              }}
+            >
+              <TestArea
+                testInput={testInput}
+                setTestInput={setTestInput}
+                testOutput={testOutput}
+                setTestOutput={setTestOutput}
+                actualOutput={actualOutput}
+                testing={testing}
+                onTest={onTest}
+                onClear={onClear}
+                isModalVisible={isModalVisible}
+                setIsModalVisible={setIsModalVisible}
+                onHide={() => onToggleTestArea(true)}
+                fillHeight
+              />
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
