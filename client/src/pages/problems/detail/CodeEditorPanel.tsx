@@ -470,12 +470,13 @@ export default function CodeEditorPanel({
               // 关闭选中时把空格渲染成中间点 ·
               renderWhitespace: "none",
               minimap: { enabled: false },
+              stickyScroll: { enabled: false },
               scrollBeyondLastLine: false,
               automaticLayout: true,
               tabSize: editorTabSize,
               quickSuggestions: codeCompletion,
               suggestOnTriggerCharacters: codeCompletion,
-              wordBasedSuggestions: codeCompletion,
+              wordBasedSuggestions: codeCompletion ? "currentDocument" : "off",
               // Dev-C++：关闭括号对着色，否则会盖掉 token 的 #FF0000
               bracketPairColorization: {
                 enabled: resolvedTheme !== DEV_CPP_THEME_ID,
