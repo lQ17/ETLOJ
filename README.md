@@ -37,7 +37,7 @@ Redis -> Node.js Judge -> go-judge sandbox
 | 前端 | React 18、TypeScript、Vite、Arco Design、Monaco、KaTeX |
 | 后端 | NestJS 11、Prisma 5、MariaDB/MySQL、Redis |
 | 判题 | Node.js Judge、go-judge v1.9.0 |
-| 生产 | Debian、systemd、Nginx；另提供可选 Docker Compose 方案 |
+| 生产 | Debian、systemd、Nginx；另提供可选 Docker Compose 方案（未经实机验证） |
 
 ## 本地开发
 
@@ -123,7 +123,8 @@ $env:JUDGE_MODE='local'; $env:REDIS_URL='redis://127.0.0.1:6379'; $env:SERVER_UR
 
 ## 使用 Docker Compose 部署
 
-这是供独立 Linux 主机自托管的可选方案；ETLOJ 官方生产环境仍使用 `CLAUDE.md` 中的裸机 systemd 流程。
+> [!WARNING]
+> 该 Docker Compose 部署方案**未经完整实机验证**，仅作为独立 Linux 主机自托管的参考配置，生产使用前请自行测试验证。ETLOJ 官方生产环境使用 [CLAUDE.md](./CLAUDE.md) 中的裸机 systemd 流程。
 
 要求：Docker Engine、Docker Compose v2，以及支持 cgroup 的 Linux 主机。[go-judge 官方容器](https://github.com/criyle/go-judge)需要 `privileged` 权限，因此不要在不可信的共享 Docker 主机上运行，也不要把 5050 端口发布到公网。
 
@@ -170,8 +171,6 @@ Compose 固定使用 `criyle/go-judge:v1.9.0`，不可改成 `latest`。Docker D
 - 普通用户、教师和匿名客户端不会看到或调用管理员测试数据工具；管理员也必须逐项申请 scope，不能依靠角色绕过权限检查。
 - 个人工具的 userId 只来自 access token；不接受调用者自行传入 userId，也不返回完整源代码、测试数据、文件路径或内部异常。
 - 当前不提供 MCP 写入提交、运行代码、除测试数据外的管理员操作、SQL、Shell 或任意 HTTP 工具。
-
-MCP 的协议设计与安全说明见 [ETLOJ 远程 MCP 服务开发建议与实施任务书.md](./ETLOJ%20远程%20MCP%20服务开发建议与实施任务书.md)。
 
 运行相关测试：
 

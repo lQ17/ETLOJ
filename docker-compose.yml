@@ -1,3 +1,4 @@
+# 可选 Docker Compose 自托管编排（注意：该方案未经完整实机验证，使用前请自行测试；官方生产环境采用裸机 systemd 部署，见 CLAUDE.md）
 services:
   mariadb:
     image: mariadb:11.4

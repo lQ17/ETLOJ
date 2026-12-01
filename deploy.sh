@@ -1,4 +1,6 @@
 #!/bin/bash
+# ETLOJ 裸机首次初始化脚本（供自托管参考）
+# 注意：禁止用于官方生产环境日常更新，生产更新流程请严格遵循 CLAUDE.md。
 set -e
 
 INSTALL_DIR="/opt/etloj"
