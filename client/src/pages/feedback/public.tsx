@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
 import {
   Spin,
   Result,
@@ -84,9 +84,12 @@ function highlightLang(language: string): string {
   return "text";
 }
 
+const SUBMISSION_MODAL_HASH = "#submission";
+
 export default function FeedbackPublicPage() {
   const { token } = useParams<{ token: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [raw, setRaw] = useState<Record<string, unknown> | null>(null);
@@ -96,6 +99,10 @@ export default function FeedbackPublicPage() {
   const [subsLoading, setSubsLoading] = useState(false);
   const [submissions, setSubmissions] = useState<PublicSubmissionItem[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+
+  const pushedHistoryRef = useRef(false);
+  const requestIdRef = useRef(0);
+  const prevHashRef = useRef(location.hash);
 
   useEffect(() => {
     if (!token) {
@@ -154,7 +161,8 @@ export default function FeedbackPublicPage() {
     [submissions, selectedId],
   );
 
-  const closeModal = useCallback(() => {
+  const resetModalState = useCallback(() => {
+    requestIdRef.current += 1;
     setModalVisible(false);
     setActiveItem(null);
     setSubmissions([]);
@@ -162,9 +170,52 @@ export default function FeedbackPublicPage() {
     setSubsLoading(false);
   }, []);
 
+  // 若刷新或直接打开了残留 #submission 的链接，原地清理掉 hash，避免后续无法 push 历史记录
+  useEffect(() => {
+    if (location.hash === SUBMISSION_MODAL_HASH && !modalVisible && !pushedHistoryRef.current) {
+      navigate(
+        { pathname: location.pathname, search: location.search, hash: "" },
+        { replace: true },
+      );
+    }
+    // 仅在首次挂载时清理残留 hash
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 监听浏览器/系统手势返回：当 hash 从 #submission 离开时自动关闭弹窗
+  useEffect(() => {
+    const prevHash = prevHashRef.current;
+    prevHashRef.current = location.hash;
+    if (prevHash === SUBMISSION_MODAL_HASH && location.hash !== SUBMISSION_MODAL_HASH) {
+      pushedHistoryRef.current = false;
+      if (modalVisible) {
+        resetModalState();
+      }
+    }
+  }, [location.hash, modalVisible, resetModalState]);
+
+  const closeModal = useCallback(() => {
+    resetModalState();
+    if (pushedHistoryRef.current && window.location.hash === SUBMISSION_MODAL_HASH) {
+      pushedHistoryRef.current = false;
+      navigate(-1);
+    } else {
+      pushedHistoryRef.current = false;
+    }
+  }, [navigate, resetModalState]);
+
   const openProblemSubmissions = useCallback(
     async (item: FeedbackItem) => {
       if (!token) return;
+      const reqId = ++requestIdRef.current;
+      if (window.location.hash !== SUBMISSION_MODAL_HASH) {
+        pushedHistoryRef.current = true;
+        navigate({
+          pathname: location.pathname,
+          search: location.search,
+          hash: SUBMISSION_MODAL_HASH,
+        });
+      }
       setActiveItem(item);
       setModalVisible(true);
       setSubsLoading(true);
@@ -172,17 +223,21 @@ export default function FeedbackPublicPage() {
       setSelectedId(null);
       try {
         const res = await feedbackApi.getPublicProblemSubmissions(token, item.problemId);
+        if (requestIdRef.current !== reqId) return;
         const list = res.submissions || [];
         setSubmissions(list);
         // 后端已倒序：第一条即最后一次提交
         setSelectedId(list[0]?.id ?? null);
       } catch (err: any) {
+        if (requestIdRef.current !== reqId) return;
         Message.error(err?.message || "加载提交记录失败");
       } finally {
-        setSubsLoading(false);
+        if (requestIdRef.current === reqId) {
+          setSubsLoading(false);
+        }
       }
     },
-    [token],
+    [token, navigate, location.pathname, location.search],
   );
 
   if (loading) {
