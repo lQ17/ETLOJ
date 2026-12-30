@@ -61,6 +61,9 @@ export default defineConfig({
   define: {
     __MONACO_VS_PATH__: JSON.stringify(monacoVsPublicPath),
   },
+  optimizeDeps: {
+    include: ["@marsidev/react-turnstile"],
+  },
   server: {
     host: true,
     port: 5173,

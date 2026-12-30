@@ -1,6 +1,6 @@
-import { useEffect, useState, lazy, Suspense } from "react";
+import { Component, useEffect, useState, lazy, Suspense, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { Routes, Route, useLocation, Navigate } from "react-router-dom";
-import { Layout, Spin } from "@arco-design/web-react";
+import { Button, Layout, Result, Spin } from "@arco-design/web-react";
 import AppHeader from "./components/AppHeader";
 import AppFooter from "./components/AppFooter";
 import ScrollToTop from "./components/ScrollToTop";
@@ -8,22 +8,100 @@ import RegistrationReminder from "./components/RegistrationReminder";
 import HomePage from "./pages/home";
 import { useAuthStore } from "./stores/auth";
 
-const ProblemListPage = lazy(() => import("./pages/problems"));
-const ProblemDetailPage = lazy(() => import("./pages/problems/detail/index"));
-const ProblemListsPage = lazy(() => import("./pages/lists"));
-const ProblemListDetailPage = lazy(() => import("./pages/lists/detail"));
-const AnnouncementsPage = lazy(() => import("./pages/announcements"));
-const RankingPage = lazy(() => import("./pages/ranking"));
-const LoginPage = lazy(() => import("./pages/login"));
-const RegisterPage = lazy(() => import("./pages/register"));
-const AdminPage = lazy(() => import("./pages/admin"));
-const RecordsPage = lazy(() => import("./pages/records"));
-const ProfilePage = lazy(() => import("./pages/profile"));
-const SettingsPage = lazy(() => import("./pages/settings"));
-const VisualizationPage = lazy(() => import("./pages/visualization"));
-const McpAuthorizePage = lazy(() => import("./pages/mcp-authorize"));
-const FeedbackPublicPage = lazy(() => import("./pages/feedback/public"));
-const FeedbackTokenEntryPage = lazy(() =>
+const CHUNK_RETRY_STORAGE_KEY = "etloj_chunk_reload_at";
+
+function isChunkLoadError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return (
+    msg.includes("Failed to fetch dynamically imported module") ||
+    msg.includes("Importing a module script failed") ||
+    msg.includes("ChunkLoadError") ||
+    msg.includes("Outdated Optimize Dep")
+  );
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyWithRetry<T extends ComponentType<any>>(
+  factory: () => Promise<{ default: T }>,
+) {
+  return lazy(async () => {
+    try {
+      return await factory();
+    } catch (err) {
+      if (isChunkLoadError(err)) {
+        try {
+          const last = Number(sessionStorage.getItem(CHUNK_RETRY_STORAGE_KEY) || "0");
+          if (Date.now() - last > 10_000) {
+            sessionStorage.setItem(CHUNK_RETRY_STORAGE_KEY, String(Date.now()));
+            window.location.reload();
+            return new Promise<{ default: T }>(() => {});
+          }
+        } catch {
+          // ignore storage errors and fall through to error boundary
+        }
+      }
+      throw err;
+    }
+  });
+}
+
+class RouteErrorBoundary extends Component<
+  { resetKey: string; children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("Route render error:", error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: "80px 24px" }}>
+          <Result
+            status="error"
+            title="页面加载异常"
+            subTitle="模块资源可能已更新或加载失败，请刷新页面重试。"
+            extra={
+              <Button type="primary" onClick={() => window.location.reload()}>
+                刷新页面
+              </Button>
+            }
+          />
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const ProblemListPage = lazyWithRetry(() => import("./pages/problems"));
+const ProblemDetailPage = lazyWithRetry(() => import("./pages/problems/detail/index"));
+const ProblemListsPage = lazyWithRetry(() => import("./pages/lists"));
+const ProblemListDetailPage = lazyWithRetry(() => import("./pages/lists/detail"));
+const AnnouncementsPage = lazyWithRetry(() => import("./pages/announcements"));
+const RankingPage = lazyWithRetry(() => import("./pages/ranking"));
+const LoginPage = lazyWithRetry(() => import("./pages/login"));
+const RegisterPage = lazyWithRetry(() => import("./pages/register"));
+const AdminPage = lazyWithRetry(() => import("./pages/admin"));
+const RecordsPage = lazyWithRetry(() => import("./pages/records"));
+const ProfilePage = lazyWithRetry(() => import("./pages/profile"));
+const SettingsPage = lazyWithRetry(() => import("./pages/settings"));
+const VisualizationPage = lazyWithRetry(() => import("./pages/visualization"));
+const McpAuthorizePage = lazyWithRetry(() => import("./pages/mcp-authorize"));
+const FeedbackPublicPage = lazyWithRetry(() => import("./pages/feedback/public"));
+const FeedbackTokenEntryPage = lazyWithRetry(() =>
   import("./pages/feedback/public").then((m) => ({
     default: m.FeedbackTokenEntryPage,
   })),
@@ -185,6 +263,7 @@ function App() {
               : "96px 32px",
         }}
       >
+        <RouteErrorBoundary resetKey={location.pathname}>
         <Suspense
           fallback={
             <div
@@ -246,6 +325,7 @@ function App() {
             </Routes>
           </div>
         </Suspense>
+        </RouteErrorBoundary>
       </Content>
       {!isDetailPage && !feedbackCompact && <AppFooter />}
     </Layout>
