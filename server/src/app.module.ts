@@ -14,6 +14,7 @@ import { StatsModule } from "./stats/stats.module";
 import { AiModule } from "./ai/ai.module";
 import { FeedbackModule } from "./feedback/feedback.module";
 import { McpModule } from "./mcp/mcp.module";
+import { HardwareModule } from "./hardware/hardware.module";
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { McpModule } from "./mcp/mcp.module";
     AiModule,
     FeedbackModule,
     McpModule,
+    HardwareModule,
   ],
 })
 export class AppModule {}

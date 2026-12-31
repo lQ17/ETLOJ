@@ -88,6 +88,8 @@ model User {
   feedbacksAsStudent ClassFeedback[]    @relation("FeedbackStudent")
   feedbacksAsCreator ClassFeedback[]    @relation("FeedbackCreator")
   mcpAdminAuditLogs  McpAdminAuditLog[] @relation("McpAdminAuditActor")
+  hardwareProgress    HardwareProgress[]
+  hardwareSubmissions HardwareSubmission[]
 
   @@map("users")
 }
@@ -488,4 +490,38 @@ model McpAdminAuditLog {
   @@index([toolName, createdAt])
   @@index([action, createdAt])
   @@map("mcp_admin_audit_logs")
+}
+
+model HardwareProgress {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @map("user_id")
+  missionKey String   @map("mission_key") @db.VarChar(50)
+  completed  Boolean  @default(false)
+  bestNand   Int?     @map("best_nand")
+  savedCode  String?  @map("saved_code") @db.LongText
+  bestCode   String?  @map("best_code") @db.LongText
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, missionKey])
+  @@index([userId])
+  @@map("hardware_progress")
+}
+
+model HardwareSubmission {
+  id          Int      @id @default(autoincrement())
+  userId      Int?     @map("user_id")
+  missionKey  String   @map("mission_key") @db.VarChar(50)
+  code        String   @db.LongText
+  passed      Boolean
+  nandCount   Int?     @map("nand_count")
+  diagnostics Json?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, missionKey, createdAt])
+  @@index([createdAt])
+  @@map("hardware_submissions")
 }
