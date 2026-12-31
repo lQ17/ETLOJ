@@ -65,13 +65,14 @@ export default function AppHeader() {
     window.dispatchEvent(new Event("theme-change"));
   };
 
-  const menuItems = [
+  const menuItems: Array<{ key: string; label: string; highlight?: boolean }> = [
     { key: "/", label: "首页" },
     { key: "/problems", label: "题库" },
     { key: "/lists", label: "题单" },
     { key: "/records", label: "评测记录" },
     { key: "/ranking", label: "排名" },
     { key: "/visualization", label: "可视化算法" },
+    { key: "/hardware-lab", label: "芯源计划", highlight: true },
   ];
 
   const selectedKey = menuItems.find(
@@ -122,9 +123,10 @@ export default function AppHeader() {
         <img src={logoWithText} alt="ETLOJ" className="logo-image" style={{ height: 32, objectFit: "contain" }} />
       </a>
       <div className="desktop-nav" style={{ flex: 1, display: "flex", justifyContent: "center", height: "100%" }}>
-        <div ref={navContainerRef} style={{ position: "relative", display: "flex", height: "100%", gap: 40 }}>
+        <div ref={navContainerRef} style={{ position: "relative", display: "flex", height: "100%", gap: 36 }}>
           {menuItems.map((item, index) => {
             const isActive = item.key === selectedKey;
+            const isHighlight = Boolean(item.highlight);
             return (
               <a
                 key={item.key}
@@ -137,17 +139,27 @@ export default function AppHeader() {
                   display: "flex",
                   alignItems: "center",
                   fontSize: 15,
-                  fontWeight: isActive ? 600 : 400,
-                  color: isActive ? "var(--color-primary)" : "var(--color-muted)",
+                  fontWeight: isHighlight ? 700 : isActive ? 600 : 400,
+                  color: isHighlight
+                    ? undefined
+                    : isActive
+                      ? "var(--color-primary)"
+                      : "var(--color-muted)",
                   textDecoration: "none",
-                  transition: "color 0.2s"
+                  transition: "color 0.2s",
+                  whiteSpace: "nowrap",
                 }}
               >
-                {item.label}
+                {isHighlight ? (
+                  <span className="nav-hardware-lab-highlight">{item.label}</span>
+                ) : (
+                  item.label
+                )}
               </a>
             );
           })}
           <div
+            className={selectedKey === "/hardware-lab" ? "nav-indicator-purple" : undefined}
             style={{
               position: "absolute",
               bottom: 0,
@@ -156,7 +168,7 @@ export default function AppHeader() {
               left: indicatorStyle.left,
               width: indicatorStyle.width,
               opacity: indicatorStyle.opacity,
-              transition: "left 0.5s cubic-bezier(0.34, 1.56, 0.64, 1), width 0.5s cubic-bezier(0.34, 1.56, 0.64, 1)",
+              transition: "left 0.5s cubic-bezier(0.34, 1.56, 0.64, 1), width 0.5s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.25s ease",
               pointerEvents: "none"
             }}
           />
@@ -260,11 +272,16 @@ export default function AppHeader() {
           }}
           style={{ width: '100%' }}
         >
-          {menuItems.map((item) => (
-            <Menu.Item key={item.key}>
-              {item.label}
-            </Menu.Item>
-          ))}
+          {menuItems.map((item) => {
+            const isHighlight = Boolean(item.highlight);
+            return (
+              <Menu.Item key={item.key}>
+                <span className={isHighlight ? "nav-hardware-lab-highlight" : undefined}>
+                  {item.label}
+                </span>
+              </Menu.Item>
+            );
+          })}
         </Menu>
       </Drawer>
     </Header>

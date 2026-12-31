@@ -125,6 +125,80 @@ body[arco-theme="dark"] {
   --code-var-sep: #52525b;
 }
 
+/* 导航栏「芯源计划」流光紫高亮动画 */
+@keyframes hwNavShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: 0% 0;
+  }
+}
+
+.nav-hardware-lab-highlight {
+  display: inline-block;
+  font-weight: 700 !important;
+  background: linear-gradient(
+    100deg,
+    #6d28d9 0%,
+    #6d28d9 36%,
+    #a855f7 45%,
+    #f5d0fe 50%,
+    #a855f7 55%,
+    #6d28d9 64%,
+    #6d28d9 100%
+  );
+  background-size: 200% 100%;
+  background-repeat: repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: hwNavShimmer 2.8s linear infinite;
+  will-change: background-position;
+  transition: filter 0.25s ease, opacity 0.2s ease;
+}
+
+.nav-hardware-lab-highlight:hover {
+  filter: drop-shadow(0 0 8px rgba(139, 92, 246, 0.38));
+}
+
+body[arco-theme="dark"] .nav-hardware-lab-highlight {
+  background: linear-gradient(
+    100deg,
+    #a78bfa 0%,
+    #a78bfa 36%,
+    #d8b4fe 45%,
+    #ffffff 50%,
+    #d8b4fe 55%,
+    #a78bfa 64%,
+    #a78bfa 100%
+  );
+  background-size: 200% 100%;
+  background-repeat: repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+}
+
+body[arco-theme="dark"] .nav-hardware-lab-highlight:hover {
+  filter: drop-shadow(0 0 10px rgba(192, 132, 252, 0.5));
+}
+
+.nav-indicator-purple {
+  background-color: #7c3aed !important;
+}
+
+body[arco-theme="dark"] .nav-indicator-purple {
+  background-color: #a78bfa !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-hardware-lab-highlight {
+    animation: none;
+    background-position: 50% 50%;
+  }
+}
+
 /* LOGO 反色处理 */
 body[arco-theme="dark"] .logo-image {
   filter: invert(1);

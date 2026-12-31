@@ -99,6 +99,8 @@ const RecordsPage = lazyWithRetry(() => import("./pages/records"));
 const ProfilePage = lazyWithRetry(() => import("./pages/profile"));
 const SettingsPage = lazyWithRetry(() => import("./pages/settings"));
 const VisualizationPage = lazyWithRetry(() => import("./pages/visualization"));
+const HardwareLabPage = lazyWithRetry(() => import("./pages/hardware-lab"));
+const HardwareLabDetailPage = lazyWithRetry(() => import("./pages/hardware-lab/detail"));
 const McpAuthorizePage = lazyWithRetry(() => import("./pages/mcp-authorize"));
 const FeedbackPublicPage = lazyWithRetry(() => import("./pages/feedback/public"));
 const FeedbackTokenEntryPage = lazyWithRetry(() =>
@@ -134,7 +136,9 @@ function App() {
   const initFromStorage = useAuthStore((s) => s.initFromStorage);
   const loading = useAuthStore((s) => s.loading);
   const location = useLocation();
-  const isDetailPage = /^\/problems\/[^/]+/.test(location.pathname);
+  const isDetailPage =
+    /^\/problems\/[^/]+/.test(location.pathname) ||
+    /^\/hardware-lab\/[^/]+/.test(location.pathname);
   const isVisualizationPage = location.pathname === "/visualization";
   /** 公开反馈短链页（/f/:token） */
   const isFeedbackSharePage = /^\/f\/[^/]+/.test(location.pathname);
@@ -285,6 +289,8 @@ function App() {
               <Route path="/records" element={<RecordsPage />} />
               <Route path="/ranking" element={<RankingPage />} />
               <Route path="/visualization" element={<VisualizationPage />} />
+              <Route path="/hardware-lab" element={<HardwareLabPage />} />
+              <Route path="/hardware-lab/:key" element={<HardwareLabDetailPage />} />
               <Route
                 path="/oauth/mcp/authorize"
                 element={

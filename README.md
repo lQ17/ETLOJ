@@ -18,6 +18,7 @@ ETLOJ 是面向学校、社团和算法学习者的在线评测平台，提供�
 - 题解发布、编辑和审核
 - 公告、教学反馈分享及公开反馈页面
 - 排序、搜索、前缀和、差分、图搜索等算法可视化
+- **芯源计划：ET-16 数字逻辑与处理器实验平台**（`/hardware-lab`）：纯 TypeScript 结构级 Verilog (ET-HDL) 仿真引擎与 23 项数字电路/RISC 处理器实训任务（详情见 [docs/hardware-lab.md](docs/hardware-lab.md)）
 - AI 辅导、流式回答、配额管理、Provider/Prompt 配置与用量监控
 - 匿名只读 MCP、OAuth 2.1 个人 MCP、学习进度工具和受限管理员测试数据工具
 
