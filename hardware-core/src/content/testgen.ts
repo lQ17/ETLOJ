@@ -93,16 +93,22 @@ function buildSuite(key: string): CompactTestSuite | undefined {
       const vectors: [string, string][] = [];
       for (let a = 0; a <= 1; a++) {
         for (let b = 0; b <= 1; b++) {
-          vectors.push([`${a}${b}`, `${a & b ? 0 : 1}`]);
+          // outputPins 为 ["y_nand", "bus_out[0]", "bus_out[1]"]（LSB-first）
+          // bus_out = {a, b} => bus_out[1] = a (MSB), bus_out[0] = b (LSB)
+          vectors.push([`${a}${b}`, `${a & b ? 0 : 1}${b}${a}`]);
         }
       }
-      return { inputPins: ["a", "b"], outputPins: ["y"], vectors };
+      return {
+        inputPins: ["in1", "in2"],
+        outputPins: expandPinNames([["out1", 1], ["out2", 2]]),
+        vectors,
+      };
     }
 
     case "NOT":
       return {
-        inputPins: ["a"],
-        outputPins: ["y"],
+        inputPins: ["in"],
+        outputPins: ["out"],
         vectors: [["0", "1"], ["1", "0"]],
       };
 
@@ -111,7 +117,7 @@ function buildSuite(key: string): CompactTestSuite | undefined {
       for (let a = 0; a <= 1; a++)
         for (let b = 0; b <= 1; b++)
           vectors.push([`${a}${b}`, `${a & b}`]);
-      return { inputPins: ["a", "b"], outputPins: ["y"], vectors };
+      return { inputPins: ["in1", "in2"], outputPins: ["out"], vectors };
     }
 
     case "OR": {
@@ -119,7 +125,7 @@ function buildSuite(key: string): CompactTestSuite | undefined {
       for (let a = 0; a <= 1; a++)
         for (let b = 0; b <= 1; b++)
           vectors.push([`${a}${b}`, `${a | b}`]);
-      return { inputPins: ["a", "b"], outputPins: ["y"], vectors };
+      return { inputPins: ["in1", "in2"], outputPins: ["out"], vectors };
     }
 
     case "XOR": {
@@ -127,7 +133,7 @@ function buildSuite(key: string): CompactTestSuite | undefined {
       for (let a = 0; a <= 1; a++)
         for (let b = 0; b <= 1; b++)
           vectors.push([`${a}${b}`, `${a ^ b}`]);
-      return { inputPins: ["a", "b"], outputPins: ["y"], vectors };
+      return { inputPins: ["in1", "in2"], outputPins: ["out"], vectors };
     }
 
     case "NOT8": {
@@ -135,8 +141,8 @@ function buildSuite(key: string): CompactTestSuite | undefined {
       const samples = [0x00, 0xff, 0xaa, 0x55, 0x0f, 0xf0, 0x01, 0x80, 0x7f];
       while (samples.length < 24) samples.push(Math.floor(rng() * 256));
       return {
-        inputPins: expandPinNames([["a", 8]]),
-        outputPins: expandPinNames([["y", 8]]),
+        inputPins: expandPinNames([["in", 8]]),
+        outputPins: expandPinNames([["out", 8]]),
         vectors: samples.map((a) => [toLsbBits(a, 8), toLsbBits((~a) & 0xff, 8)]),
       };
     }
@@ -156,8 +162,8 @@ function buildSuite(key: string): CompactTestSuite | undefined {
         pairs.push([Math.floor(rng() * 256), Math.floor(rng() * 256)]);
       }
       return {
-        inputPins: expandPinNames([["a", 8], ["b", 8]]),
-        outputPins: expandPinNames([["y", 8]]),
+        inputPins: expandPinNames([["in1", 8], ["in2", 8]]),
+        outputPins: expandPinNames([["out", 8]]),
         vectors: pairs.map(([a, b]) => [
           toLsbBits(a, 8) + toLsbBits(b, 8),
           toLsbBits(a & b, 8),
@@ -168,8 +174,8 @@ function buildSuite(key: string): CompactTestSuite | undefined {
     case "OR8_REDUCE": {
       const samples = [0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0xff, 0x55, 0xaa, 0x00, 0x81];
       return {
-        inputPins: expandPinNames([["a", 8]]),
-        outputPins: ["y"],
+        inputPins: expandPinNames([["in", 8]]),
+        outputPins: ["out"],
         vectors: samples.map((a) => [toLsbBits(a, 8), a === 0 ? "0" : "1"]),
       };
     }
@@ -180,7 +186,7 @@ function buildSuite(key: string): CompactTestSuite | undefined {
         for (let d0 = 0; d0 <= 1; d0++)
           for (let d1 = 0; d1 <= 1; d1++)
             vectors.push([`${d0}${d1}${sel}`, `${sel ? d1 : d0}`]);
-      return { inputPins: ["d0", "d1", "sel"], outputPins: ["y"], vectors };
+      return { inputPins: ["in1", "in2", "sel"], outputPins: ["out"], vectors };
     }
 
     case "DMUX2": {
@@ -188,7 +194,7 @@ function buildSuite(key: string): CompactTestSuite | undefined {
       for (let d = 0; d <= 1; d++)
         for (let sel = 0; sel <= 1; sel++)
           vectors.push([`${d}${sel}`, `${sel === 0 ? d : 0}${sel === 1 ? d : 0}`]);
-      return { inputPins: ["d", "sel"], outputPins: ["y0", "y1"], vectors };
+      return { inputPins: ["in", "sel"], outputPins: ["out1", "out2"], vectors };
     }
 
     case "MUX4": {
@@ -204,8 +210,8 @@ function buildSuite(key: string): CompactTestSuite | undefined {
         }
       }
       return {
-        inputPins: expandPinNames([["d0", 1], ["d1", 1], ["d2", 1], ["d3", 1], ["sel", 2]]),
-        outputPins: ["y"],
+        inputPins: expandPinNames([["in1", 1], ["in2", 1], ["in3", 1], ["in4", 1], ["sel", 2]]),
+        outputPins: ["out"],
         vectors,
       };
     }
@@ -220,8 +226,8 @@ function buildSuite(key: string): CompactTestSuite | undefined {
         }
       }
       return {
-        inputPins: expandPinNames([["d", 1], ["sel", 2]]),
-        outputPins: ["y0", "y1", "y2", "y3"],
+        inputPins: expandPinNames([["in", 1], ["sel", 2]]),
+        outputPins: ["out1", "out2", "out3", "out4"],
         vectors,
       };
     }
@@ -231,7 +237,7 @@ function buildSuite(key: string): CompactTestSuite | undefined {
       for (let a = 0; a <= 1; a++)
         for (let b = 0; b <= 1; b++)
           vectors.push([`${a}${b}`, `${a ^ b}${a & b}`]);
-      return { inputPins: ["a", "b"], outputPins: ["sum", "carry"], vectors };
+      return { inputPins: ["in1", "in2"], outputPins: ["sum", "carry"], vectors };
     }
 
     case "FULL_ADD": {
@@ -244,7 +250,7 @@ function buildSuite(key: string): CompactTestSuite | undefined {
           }
         }
       }
-      return { inputPins: ["a", "b", "cin"], outputPins: ["sum", "cout"], vectors };
+      return { inputPins: ["in1", "in2", "cin"], outputPins: ["sum", "cout"], vectors };
     }
 
     case "ADD8": {
@@ -270,7 +276,7 @@ function buildSuite(key: string): CompactTestSuite | undefined {
         ]);
       }
       return {
-        inputPins: expandPinNames([["a", 8], ["b", 8], ["cin", 1]]),
+        inputPins: expandPinNames([["in1", 8], ["in2", 8], ["cin", 1]]),
         outputPins: expandPinNames([["sum", 8], ["cout", 1]]),
         vectors: cases.map(([a, b, cin]) => {
           const total = a + b + cin;
@@ -308,14 +314,14 @@ function buildSuite(key: string): CompactTestSuite | undefined {
         }
       }
       return {
-        inputPins: expandPinNames([["a", 8], ["b", 8], ["op", 3]]),
-        outputPins: expandPinNames([["y", 8], ["zf", 1], ["nf", 1]]),
+        inputPins: expandPinNames([["in1", 8], ["in2", 8], ["op", 3]]),
+        outputPins: expandPinNames([["out", 8], ["zf", 1], ["nf", 1]]),
         vectors,
       };
     }
 
     case "REG1": {
-      // [d, wen, expectedQ]
+      // [in, load, expectedOut]
       const seq: [number, number, number][] = [
         [0, 0, 0],
         [1, 0, 0],
@@ -331,8 +337,8 @@ function buildSuite(key: string): CompactTestSuite | undefined {
         [0, 0, 0],
       ];
       return {
-        inputPins: ["d", "wen"],
-        outputPins: ["q"],
+        inputPins: ["in", "load"],
+        outputPins: ["out"],
         vectors: seq.map(([d, wen, q]) => [`${d}${wen}`, `${q}`]),
       };
     }
@@ -359,8 +365,8 @@ function buildSuite(key: string): CompactTestSuite | undefined {
         return [toLsbBits(d, 8) + String(wen), toLsbBits(expected, 8)];
       });
       return {
-        inputPins: expandPinNames([["d", 8], ["wen", 1]]),
-        outputPins: expandPinNames([["q", 8]]),
+        inputPins: expandPinNames([["in", 8], ["load", 1]]),
+        outputPins: expandPinNames([["out", 8]]),
         vectors,
       };
     }
@@ -399,8 +405,8 @@ function buildSuite(key: string): CompactTestSuite | undefined {
         ];
       });
       return {
-        inputPins: expandPinNames([["wdata", 16], ["addr", 3], ["wen", 1]]),
-        outputPins: expandPinNames([["rdata", 16]]),
+        inputPins: expandPinNames([["in", 16], ["addr", 3], ["load", 1]]),
+        outputPins: expandPinNames([["out", 16]]),
         vectors,
       };
     }
@@ -435,8 +441,8 @@ function buildSuite(key: string): CompactTestSuite | undefined {
         ];
       });
       return {
-        inputPins: expandPinNames([["target", 16], ["load", 1], ["rst", 1]]),
-        outputPins: expandPinNames([["pc", 16]]),
+        inputPins: expandPinNames([["in", 16], ["load", 1], ["rst", 1]]),
+        outputPins: expandPinNames([["out", 16]]),
         vectors,
       };
     }
@@ -482,12 +488,12 @@ function buildSuite(key: string): CompactTestSuite | undefined {
           ["raddr1", 2],
           ["raddr2", 2],
           ["waddr", 2],
-          ["wdata", 16],
-          ["wen", 1],
+          ["in", 16],
+          ["load", 1],
         ]),
         outputPins: expandPinNames([
-          ["rdata1", 16],
-          ["rdata2", 16],
+          ["out1", 16],
+          ["out2", 16],
         ]),
         vectors,
       };

@@ -23,9 +23,10 @@ import {
 type TokenKind =
   | "ident"
   | "number"
-  | "sized_literal"
+  | "arrow"
   | "punct"
   | "op"
+  | "newline"
   | "eof";
 
 interface Token {
@@ -36,18 +37,28 @@ interface Token {
   endColumn: number;
 }
 
-const BEHAVIORAL_KEYWORDS = new Set([
+const FORBIDDEN_KEYWORDS = new Set([
+  "if",
+  "else",
+  "elif",
+  "for",
+  "while",
+  "def",
+  "class",
+  "return",
   "reg",
   "always",
   "initial",
-  "integer",
-  "task",
-  "function",
-  "if",
-  "else",
   "case",
-  "for",
-  "while",
+  "input",
+  "output",
+]);
+
+const OLD_VERILOG_KEYWORDS = new Set([
+  "module",
+  "endmodule",
+  "wire",
+  "assign",
 ]);
 
 function stripCommentsPreservingPositions(source: string): string {
@@ -57,6 +68,13 @@ function stripCommentsPreservingPositions(source: string): string {
     if (source[i] === "/" && source[i + 1] === "/") {
       out.push("  ");
       i += 2;
+      while (i < source.length && source[i] !== "\n" && source[i] !== "\r") {
+        out.push(" ");
+        i++;
+      }
+    } else if (source[i] === "#") {
+      out.push(" ");
+      i++;
       while (i < source.length && source[i] !== "\n" && source[i] !== "\r") {
         out.push(" ");
         i++;
@@ -102,7 +120,21 @@ function tokenize(source: string, diagnostics: Diagnostic[]): Token[] {
 
   while (i < stripped.length) {
     const ch = stripped[i];
-    if (/\s/.test(ch)) {
+
+    if (ch === "\n") {
+      const startLine = line;
+      const startCol = col;
+      advance(1);
+      tokens.push({ kind: "newline", value: "\n", line: startLine, column: startCol, endColumn: startCol + 1 });
+      continue;
+    }
+
+    if (ch === "\r") {
+      advance(1);
+      continue;
+    }
+
+    if (ch === " " || ch === "\t" || ch === "\v" || ch === "\f") {
       advance(1);
       continue;
     }
@@ -120,40 +152,17 @@ function tokenize(source: string, diagnostics: Diagnostic[]): Token[] {
       continue;
     }
 
-    // Number or sized literal like 8'b0000_1111, 16'h00FF, 8'd15
+    // Number literal: 0b1010_0101, 0x00FF, 42, 0, 1
     if (/[0-9]/.test(ch)) {
       let j = i;
-      while (j < stripped.length && /[0-9]/.test(stripped[j])) j++;
-      if (stripped[j] === "'") {
-        let k = j + 1;
-        if (k < stripped.length && /[bBhHdD]/.test(stripped[k])) {
-          k++;
-          while (k < stripped.length && /[0-9a-fA-F_]/.test(stripped[k])) k++;
-          const value = stripped.slice(i, k);
-          advance(k - i);
-          tokens.push({
-            kind: "sized_literal",
-            value,
-            line: startLine,
-            column: startCol,
-            endColumn: col,
-          });
-          continue;
-        }
-        const value = stripped.slice(i, k);
-        advance(k - i);
-        diagnostics.push(
-          makeDiag(
-            startLine,
-            startCol,
-            value.length,
-            "INVALID_LITERAL",
-            `位宽字面量 "${value}" 格式错误，应类似 1'b0、8'b0000_1111、16'h00FF 或 8'd15`,
-            `Invalid literal "${value}"`,
-          ),
-        );
-        tokens.push({ kind: "sized_literal", value, line: startLine, column: startCol, endColumn: col });
-        continue;
+      if (ch === "0" && (stripped[i + 1] === "b" || stripped[i + 1] === "B")) {
+        j = i + 2;
+        while (j < stripped.length && /[0-9a-fA-F_]/.test(stripped[j])) j++;
+      } else if (ch === "0" && (stripped[i + 1] === "x" || stripped[i + 1] === "X")) {
+        j = i + 2;
+        while (j < stripped.length && /[0-9a-zA-Z_]/.test(stripped[j])) j++;
+      } else {
+        while (j < stripped.length && /[0-9_]/.test(stripped[j])) j++;
       }
       const value = stripped.slice(i, j);
       advance(j - i);
@@ -161,8 +170,15 @@ function tokenize(source: string, diagnostics: Diagnostic[]): Token[] {
       continue;
     }
 
-    // Two-character operators
+    // Wire arrow '->' MUST be matched BEFORE single '-' operator
     const two = stripped.slice(i, i + 2);
+    if (two === "->") {
+      advance(2);
+      tokens.push({ kind: "arrow", value: "->", line: startLine, column: startCol, endColumn: col });
+      continue;
+    }
+
+    // Two-character forbidden operators
     if (
       two === "==" ||
       two === "!=" ||
@@ -178,21 +194,20 @@ function tokenize(source: string, diagnostics: Diagnostic[]): Token[] {
       continue;
     }
 
-    // Single-character punctuation
-    if ("(),.;:[]{}".includes(ch)) {
+    // Punctuation
+    if ("(),.:[]={};".includes(ch)) {
       advance(1);
       tokens.push({ kind: "punct", value: ch, line: startLine, column: startCol, endColumn: col });
       continue;
     }
 
-    // Single-character '=' (assign) or forbidden operators
-    if ("=~&|^+-*/%?!<>".includes(ch)) {
+    // Single-character forbidden operators
+    if ("~&|^+-*/%?!<>".includes(ch)) {
       advance(1);
       tokens.push({ kind: "op", value: ch, line: startLine, column: startCol, endColumn: col });
       continue;
     }
 
-    // Unknown character
     advance(1);
     diagnostics.push(
       makeDiag(
@@ -226,6 +241,19 @@ class TokenStream {
     return tok;
   }
 
+  skipNewlines(): void {
+    while (this.peek().kind === "newline") this.next();
+  }
+
+  skipStmtSeparators(): void {
+    while (
+      this.peek().kind === "newline" ||
+      (this.peek().kind === "punct" && this.peek().value === ";")
+    ) {
+      this.next();
+    }
+  }
+
   matchPunct(p: string): boolean {
     const t = this.peek();
     if (t.kind === "punct" && t.value === p) {
@@ -235,23 +263,13 @@ class TokenStream {
     return false;
   }
 
-  matchIdent(name: string): boolean {
-    const t = this.peek();
-    if (t.kind === "ident" && t.value === name) {
-      this.next();
-      return true;
-    }
-    return false;
-  }
-
-  syncToSemiOrEnd(): void {
+  syncToStmtEnd(): void {
     while (this.peek().kind !== "eof") {
       const t = this.peek();
-      if (t.kind === "punct" && t.value === ";") {
+      if (t.kind === "newline" || (t.kind === "punct" && t.value === ";")) {
         this.next();
         return;
       }
-      if (t.kind === "ident" && t.value === "endmodule") return;
       this.next();
     }
   }
@@ -264,229 +282,163 @@ function expandBusSignal(name: string, width: number): string[] {
   return out;
 }
 
-function parseSizedLiteral(
+interface ParsedNumberInfo {
+  value: bigint;
+  base: "bin" | "hex" | "dec";
+  naturalWidth: number;
+  raw: string;
+}
+
+function parseNumberLiteral(
   raw: string,
   line: number,
   col: number,
   diagnostics: Diagnostic[],
-): string[] | null {
-  const m = /^([0-9]+)'([bBhHdD])([0-9a-fA-F_]+)$/.exec(raw);
-  if (!m) {
-    diagnostics.push(
-      makeDiag(
-        line,
-        col,
-        raw.length,
-        "INVALID_LITERAL",
-        `位宽字面量 "${raw}" 格式错误，应类似 1'b0、8'b0000_1111、16'h00FF 或 8'd15`,
-        `Invalid literal "${raw}"`,
-      ),
-    );
-    return null;
-  }
-  const width = parseInt(m[1], 10);
-  const baseChar = m[2].toLowerCase();
-  const digits = m[3].replace(/_/g, "");
-  if (width < 1 || width > 256) {
-    diagnostics.push(
-      makeDiag(
-        line,
-        col,
-        raw.length,
-        "INVALID_BUS_WIDTH",
-        `字面量 "${raw}" 的位宽 ${width} 不合法（需在 1~256 之间）`,
-        `Invalid literal width ${width}`,
-      ),
-    );
-    return null;
-  }
-  if (!digits) {
-    diagnostics.push(
-      makeDiag(line, col, raw.length, "INVALID_LITERAL", `位宽字面量 "${raw}" 缺少数值`, `Empty literal "${raw}"`),
-    );
-    return null;
+  reportErrors = true,
+): ParsedNumberInfo | null {
+  if (/^0[bB]/.test(raw)) {
+    const digits = raw.slice(2).replace(/_/g, "");
+    if (!digits || !/^[01]+$/.test(digits)) {
+      if (reportErrors) {
+        diagnostics.push(
+          makeDiag(
+            line,
+            col,
+            raw.length,
+            "INVALID_LITERAL",
+            `二进制数字 "${raw}" 只能包含 0 和 1，例如 0b1010`,
+            `Invalid binary literal "${raw}"`,
+          ),
+        );
+      }
+      return null;
+    }
+    if (digits.length > 256) {
+      if (reportErrors) {
+        diagnostics.push(
+          makeDiag(line, col, raw.length, "INVALID_BUS_WIDTH", `二进制数字 "${raw}" 位宽超过 256 位上限`, "Literal too wide"),
+        );
+      }
+      return null;
+    }
+    return {
+      value: BigInt(`0b${digits}`),
+      base: "bin",
+      naturalWidth: digits.length,
+      raw,
+    };
   }
 
-  let bigVal = 0n;
-  if (baseChar === "b") {
-    if (!/^[01]+$/.test(digits)) {
-      diagnostics.push(
-        makeDiag(
-          line,
-          col,
-          raw.length,
-          "INVALID_LITERAL",
-          `二进制字面量 "${raw}" 只能包含 0 和 1`,
-          `Invalid binary literal "${raw}"`,
-        ),
-      );
+  if (/^0[xX]/.test(raw)) {
+    const digits = raw.slice(2).replace(/_/g, "");
+    if (!digits || !/^[0-9a-fA-F]+$/.test(digits)) {
+      if (reportErrors) {
+        diagnostics.push(
+          makeDiag(
+            line,
+            col,
+            raw.length,
+            "INVALID_LITERAL",
+            `十六进制数字 "${raw}" 格式错误，只能包含 0-9 和 A-F，例如 0x00FF`,
+            `Invalid hex literal "${raw}"`,
+          ),
+        );
+      }
       return null;
     }
-    bigVal = BigInt(`0b${digits}`);
-  } else if (baseChar === "h") {
-    if (!/^[0-9a-fA-F]+$/.test(digits)) {
-      diagnostics.push(
-        makeDiag(
-          line,
-          col,
-          raw.length,
-          "INVALID_LITERAL",
-          `十六进制字面量 "${raw}" 包含非法字符`,
-          `Invalid hex literal "${raw}"`,
-        ),
-      );
+    const natW = digits.length * 4;
+    if (natW > 256) {
+      if (reportErrors) {
+        diagnostics.push(
+          makeDiag(line, col, raw.length, "INVALID_BUS_WIDTH", `十六进制数字 "${raw}" 位宽超过 256 位上限`, "Literal too wide"),
+        );
+      }
       return null;
     }
-    bigVal = BigInt(`0x${digits}`);
-  } else {
-    if (!/^[0-9]+$/.test(digits)) {
-      diagnostics.push(
-        makeDiag(
-          line,
-          col,
-          raw.length,
-          "INVALID_LITERAL",
-          `十进制字面量 "${raw}" 只能包含数字 0-9`,
-          `Invalid decimal literal "${raw}"`,
-        ),
-      );
-      return null;
-    }
-    bigVal = BigInt(digits);
+    return {
+      value: BigInt(`0x${digits}`),
+      base: "hex",
+      naturalWidth: natW,
+      raw,
+    };
   }
 
-  // LSB-first expansion
+  const digits = raw.replace(/_/g, "");
+  if (!digits || !/^[0-9]+$/.test(digits)) {
+    if (reportErrors) {
+      diagnostics.push(
+        makeDiag(line, col, raw.length, "INVALID_LITERAL", `数字 "${raw}" 格式不合法`, `Invalid literal "${raw}"`),
+      );
+    }
+    return null;
+  }
+  const value = BigInt(digits);
+  const natW = value === 0n || value === 1n ? 1 : value.toString(2).length;
+  if (natW > 256) {
+    if (reportErrors) {
+      diagnostics.push(
+        makeDiag(line, col, raw.length, "INVALID_BUS_WIDTH", `数字 "${raw}" 太大，超过 256 位上限`, "Literal too wide"),
+      );
+    }
+    return null;
+  }
+  return { value, base: "dec", naturalWidth: natW, raw };
+}
+
+function bigintToLsbBits(val: bigint, width: number): string[] {
   const out: string[] = [];
   for (let i = 0; i < width; i++) {
-    out.push(((bigVal >> BigInt(i)) & 1n) === 1n ? "1" : "0");
+    out.push(((val >> BigInt(i)) & 1n) === 1n ? "1" : "0");
   }
   return out;
 }
 
 /**
- * 解析端口或 wire 的位宽声明，必须为 [hi:0]（hi >= 0，位宽为 hi + 1）
+ * 解析简洁接口声明文本：
+ *   chip NAME
+ *   in: a, b[7:0]
+ *   out: y[7:0], zf
  */
-function parseWidthDecl(ts: TokenStream, diagnostics: Diagnostic[]): number | null {
-  if (!ts.matchPunct("[")) return 1;
-  const startTok = ts.peek(-1);
-  const hiTok = ts.next();
-  if (hiTok.kind !== "number") {
-    diagnostics.push(
-      makeDiag(
-        hiTok.line,
-        hiTok.column,
-        Math.max(1, hiTok.value.length),
-        "INVALID_BUS_WIDTH",
-        `总线位宽必须写成降序 0-based 格式 [高位:0]，例如 [7:0]`,
-        `Invalid bus range start "${hiTok.value}"`,
-      ),
-    );
-    while (ts.peek().kind !== "eof" && !(ts.peek().kind === "punct" && ts.peek().value === "]")) ts.next();
-    ts.matchPunct("]");
-    return null;
-  }
-  if (!ts.matchPunct(":")) {
-    diagnostics.push(
-      makeDiag(
-        startTok.line,
-        startTok.column,
-        Math.max(1, hiTok.endColumn - startTok.column + 1),
-        "INVALID_BUS_WIDTH",
-        `总线位宽缺少冒号，必须写成 0-based 降序区间（如 [${Math.max(0, parseInt(hiTok.value, 10) - 1)}:0]）`,
-        `Missing ':' in bus range`,
-      ),
-    );
-    while (ts.peek().kind !== "eof" && !(ts.peek().kind === "punct" && ts.peek().value === "]")) ts.next();
-    ts.matchPunct("]");
-    return null;
-  }
-  const loTok = ts.next();
-  if (loTok.kind !== "number") {
-    diagnostics.push(
-      makeDiag(
-        loTok.line,
-        loTok.column,
-        Math.max(1, loTok.value.length),
-        "INVALID_BUS_WIDTH",
-        `总线位宽下界必须为 0，格式应为 [高位:0]`,
-        `Invalid bus range end "${loTok.value}"`,
-      ),
-    );
-    while (ts.peek().kind !== "eof" && !(ts.peek().kind === "punct" && ts.peek().value === "]")) ts.next();
-    ts.matchPunct("]");
-    return null;
-  }
-  const closeOk = ts.matchPunct("]");
-  if (!closeOk) {
-    diagnostics.push(
-      makeDiag(loTok.line, loTok.endColumn, 1, "MISSING_BRACKET", `位宽声明缺少右括号 "]"`, `Missing ']'`),
-    );
-  }
-  const hi = parseInt(hiTok.value, 10);
-  const lo = parseInt(loTok.value, 10);
-  if (lo !== 0 || hi < 0 || hi > 255) {
-    diagnostics.push(
-      makeDiag(
-        startTok.line,
-        startTok.column,
-        Math.max(1, loTok.endColumn - startTok.column + 1),
-        "INVALID_BUS_WIDTH",
-        `总线位宽 [${hi}:${lo}] 不合法：请使用 0-based 降序范围 [高位:0]（位宽 1~256，例如 [7:0]）`,
-        `Invalid bus range [${hi}:${lo}]`,
-      ),
-    );
-    return null;
-  }
-  return hi + 1;
-}
-
 export function parseModuleHeader(ifaceText: string): {
   moduleName: string;
   inputs: SignalDecl[];
   outputs: SignalDecl[];
 } {
-  const diags: Diagnostic[] = [];
-  const tokens = tokenize(ifaceText, diags);
-  const ts = new TokenStream(tokens);
   let moduleName = "";
   const inputs: SignalDecl[] = [];
   const outputs: SignalDecl[] = [];
 
-  if (ts.matchIdent("module")) {
-    const nameTok = ts.next();
-    if (nameTok.kind === "ident") moduleName = nameTok.value;
-    ts.matchPunct("(");
+  if (!ifaceText || typeof ifaceText !== "string") {
+    return { moduleName, inputs, outputs };
   }
 
-  let curDir: "input" | "output" | null = null;
-  let curWidth = 1;
-  while (ts.peek().kind !== "eof") {
-    const t = ts.peek();
-    if (t.kind === "punct" && (t.value === ")" || t.value === ";")) break;
-    if (t.kind === "punct" && t.value === ",") {
-      ts.next();
+  const lines = ifaceText.split(/\r?\n/);
+  for (let idx = 0; idx < lines.length; idx++) {
+    const lineNum = idx + 1;
+    const rawLine = lines[idx].replace(/#.*$/, "").replace(/\/\/.*$/, "").trim();
+    if (!rawLine) continue;
+
+    const chipMatch = /^chip\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*$/i.exec(rawLine);
+    if (chipMatch) {
+      moduleName = chipMatch[1];
       continue;
     }
-    if (t.kind === "ident" && (t.value === "input" || t.value === "output")) {
-      curDir = t.value;
-      ts.next();
-      const w = parseWidthDecl(ts, diags);
-      curWidth = w ?? 1;
-      continue;
+
+    const dirMatch = /^(in|out)\s*:(.*)$/i.exec(rawLine);
+    if (dirMatch) {
+      const target = dirMatch[1].toLowerCase() === "in" ? inputs : outputs;
+      const body = dirMatch[2].trim();
+      if (!body) continue;
+      for (const seg of body.split(",")) {
+        const s = seg.trim();
+        if (!s) continue;
+        const m = /^([a-zA-Z_][a-zA-Z0-9_]*)(?:\[(\d+):0\])?$/.exec(s);
+        if (!m) continue;
+        const width = m[2] !== undefined ? parseInt(m[2], 10) + 1 : 1;
+        const col = Math.max(1, lines[idx].indexOf(m[1]) + 1);
+        target.push({ name: m[1], width, line: lineNum, column: col });
+      }
     }
-    if (t.kind === "ident" && curDir) {
-      const idTok = ts.next();
-      const decl: SignalDecl = {
-        name: idTok.value,
-        width: curWidth,
-        line: idTok.line,
-        column: idTok.column,
-      };
-      if (curDir === "input") inputs.push(decl);
-      else outputs.push(decl);
-      continue;
-    }
-    ts.next();
   }
 
   return { moduleName, inputs, outputs };
@@ -510,6 +462,46 @@ export interface CompiledDesign {
   outputDecls: SignalDecl[];
   wires: WireDecl[];
   nandCount: number | null;
+}
+
+// ===== AST =====
+
+interface SliceSpec {
+  hi: number;
+  lo?: number; // undefined 表示单比特索引 [hi]
+  line: number;
+  column: number;
+  endColumn: number;
+}
+
+type SrcExpr =
+  | { kind: "number"; raw: string; line: number; column: number; endColumn: number }
+  | { kind: "signal"; name: string; pin?: string; pinLine?: number; pinColumn?: number; slice?: SliceSpec; line: number; column: number; endColumn: number }
+  | { kind: "concat"; items: SrcExpr[]; line: number; column: number; endColumn: number }
+  | { kind: "builtin"; name: "repeat" | "sext"; args: SrcExpr[]; line: number; column: number; endColumn: number };
+
+interface DstTarget {
+  name: string;
+  pin?: string;
+  pinLine?: number;
+  pinColumn?: number;
+  slice?: SliceSpec;
+  line: number;
+  column: number;
+  endColumn: number;
+}
+
+interface WireStmt {
+  src: SrcExpr;
+  dsts: DstTarget[];
+  line: number;
+  column: number;
+}
+
+interface ChipSpecInfo {
+  type: string;
+  inputs: SignalDecl[];
+  outputs: SignalDecl[];
 }
 
 function getAllowedDeviceSet(options: VerifyOptions): Set<string> {
@@ -575,7 +567,7 @@ function instantiateDevice(
         col,
         typeName.length,
         "CUSTOM_DEVICE_ERROR",
-        `自定义元件 "${typeName}" 的内部设计存在错误，无法实例化`,
+        `自定义元件 "${typeName}" 的内部设计存在错误，无法使用`,
         `Custom device "${typeName}" failed to compile`,
       ),
     );
@@ -592,434 +584,461 @@ function instantiateDevice(
   );
 }
 
+function deviceMapToDecls(map: Map<string, unknown>): SignalDecl[] {
+  const widths = new Map<string, number>();
+  for (const key of map.keys()) {
+    const m = /^([a-zA-Z_][a-zA-Z0-9_]*)\[([0-9]+)\]$/.exec(key);
+    if (m) {
+      widths.set(m[1], Math.max(widths.get(m[1]) ?? 0, parseInt(m[2], 10) + 1));
+    } else {
+      widths.set(key, 1);
+    }
+  }
+  return Array.from(widths.entries()).map(([name, width]) => ({ name, width, line: 1, column: 1 }));
+}
+
 function getDeviceBusWidths(dev: Device): { inputs: Map<string, number>; outputs: Map<string, number> } {
   const build = (map: Map<string, unknown>) => {
     const widths = new Map<string, number>();
     for (const key of map.keys()) {
       const m = /^([a-zA-Z_][a-zA-Z0-9_]*)\[([0-9]+)\]$/.exec(key);
-      if (m) {
-        const base = m[1];
-        const idx = parseInt(m[2], 10);
-        widths.set(base, Math.max(widths.get(base) ?? 0, idx + 1));
-      } else {
-        widths.set(key, 1);
-      }
+      if (m) widths.set(m[1], Math.max(widths.get(m[1]) ?? 0, parseInt(m[2], 10) + 1));
+      else widths.set(key, 1);
     }
     return widths;
   };
   return { inputs: build(dev.inputs), outputs: build(dev.outputs) };
 }
 
-interface ExprResult {
-  /** LSB-first 展开比特：'0' | '1' | 输入引脚名 | wire 比特名 */
-  bits: string[];
-  raw: string;
-  line: number;
-  column: number;
-  endColumn: number;
-  /** 若原始表达式是单独无位宽字面量 "0"，允许在赋值/端口处零扩展到目标位宽 */
-  isZeroLiteral?: boolean;
-}
-
-interface SignalScopes {
-  inputs: Map<string, number>;
-  outputs: Map<string, number>;
-  wires: Map<string, number>;
-}
-
-function parseSignalRef(
-  ts: TokenStream,
-  role: "expr" | "lvalue",
-  scopes: SignalScopes,
-  diagnostics: Diagnostic[],
-): ExprResult | null {
-  const idTok = ts.next();
-  const name = idTok.value;
-  let endCol = idTok.endColumn;
-
-  const isInput = scopes.inputs.has(name);
-  const isOutput = scopes.outputs.has(name);
-  const isWire = scopes.wires.has(name);
-
-  let width: number | undefined;
-  if (role === "expr") {
-    if (isInput) width = scopes.inputs.get(name);
-    else if (isWire) width = scopes.wires.get(name);
-    else if (isOutput) {
-      diagnostics.push(
-        makeDiag(
-          idTok.line,
-          idTok.column,
-          name.length,
-          "WRONG_PIN_DIRECTION",
-          `输出端口 "${name}" 不能作为信号源读取；如需中间值，请声明 wire 并同时驱动 "${name}"`,
-          `Cannot read output port "${name}"`,
-        ),
-      );
-      width = undefined;
-    } else {
-      diagnostics.push(
-        makeDiag(
-          idTok.line,
-          idTok.column,
-          name.length,
-          "UNKNOWN_PIN",
-          `未声明的信号或线网 "${name}"`,
-          `Unknown signal "${name}"`,
-        ),
-      );
-      width = undefined;
-    }
-  } else {
-    if (isOutput) width = scopes.outputs.get(name);
-    else if (isWire) width = scopes.wires.get(name);
-    else if (isInput) {
-      diagnostics.push(
-        makeDiag(
-          idTok.line,
-          idTok.column,
-          name.length,
-          "WRONG_PIN_DIRECTION",
-          `输入端口 "${name}" 是只读的，不能作为赋值或元件输出的目标`,
-          `Cannot drive input port "${name}"`,
-        ),
-      );
-      width = undefined;
-    } else {
-      diagnostics.push(
-        makeDiag(
-          idTok.line,
-          idTok.column,
-          name.length,
-          "UNKNOWN_PIN",
-          `未声明的输出端口或线网 "${name}"`,
-          `Unknown target "${name}"`,
-        ),
-      );
-      width = undefined;
-    }
+function checkForbiddenKeyword(tok: Token, diagnostics: Diagnostic[]): boolean {
+  if (tok.kind !== "ident") return false;
+  if (OLD_VERILOG_KEYWORDS.has(tok.value)) {
+    diagnostics.push(
+      makeDiag(
+        tok.line,
+        tok.column,
+        tok.value.length,
+        "BEHAVIORAL_CONSTRUCT_FORBIDDEN",
+        `这里不需要写 "${tok.value}"：直接先声明芯片（如 "NAND n1;"），再用 "起点 -> 终点;" 连线即可`,
+        `Deprecated keyword "${tok.value}"`,
+      ),
+    );
+    return true;
   }
+  if (FORBIDDEN_KEYWORDS.has(tok.value)) {
+    diagnostics.push(
+      makeDiag(
+        tok.line,
+        tok.column,
+        tok.value.length,
+        "BEHAVIORAL_CONSTRUCT_FORBIDDEN",
+        `本实验需要用底层元件连线搭建，不能使用关键字 "${tok.value}"`,
+        `Forbidden keyword "${tok.value}"`,
+      ),
+    );
+    return true;
+  }
+  return false;
+}
 
-  // Optional [idx] or [hi:lo]
-  if (ts.matchPunct("[")) {
-    const hiTok = ts.next();
-    if (hiTok.kind !== "number") {
+function parseSliceAfterOpenBracket(
+  ts: TokenStream,
+  openTok: Token,
+  diagnostics: Diagnostic[],
+): SliceSpec | null {
+  ts.skipNewlines();
+  const hiTok = ts.next();
+  if (hiTok.kind !== "number" || !/^[0-9]+$/.test(hiTok.value)) {
+    diagnostics.push(
+      makeDiag(
+        hiTok.line,
+        hiTok.column,
+        Math.max(1, hiTok.value.length),
+        "INVALID_INDEX",
+        `下标必须是 0 或正整数（例如 [0] 或 [7:4]）`,
+        `Non-numeric index "${hiTok.value}"`,
+      ),
+    );
+    while (ts.peek().kind !== "eof" && !(ts.peek().kind === "punct" && ts.peek().value === "]")) ts.next();
+    ts.matchPunct("]");
+    return null;
+  }
+  const hi = parseInt(hiTok.value, 10);
+  ts.skipNewlines();
+  let lo: number | undefined;
+  let lastEnd = hiTok.endColumn;
+  if (ts.matchPunct(":")) {
+    ts.skipNewlines();
+    const loTok = ts.next();
+    if (loTok.kind !== "number" || !/^[0-9]+$/.test(loTok.value)) {
       diagnostics.push(
         makeDiag(
-          hiTok.line,
-          hiTok.column,
-          Math.max(1, hiTok.value.length),
+          loTok.line,
+          loTok.column,
+          Math.max(1, loTok.value.length),
           "INVALID_INDEX",
-          `信号 "${name}" 的下标必须是数字（0-based）`,
-          `Non-numeric index on "${name}"`,
+          `切片下界必须是 0 或正整数（格式为 [高位:低位]）`,
+          `Non-numeric slice bound "${loTok.value}"`,
         ),
       );
       while (ts.peek().kind !== "eof" && !(ts.peek().kind === "punct" && ts.peek().value === "]")) ts.next();
       ts.matchPunct("]");
       return null;
     }
-    const hi = parseInt(hiTok.value, 10);
-    if (ts.matchPunct(":")) {
-      const loTok = ts.next();
-      if (loTok.kind !== "number") {
-        diagnostics.push(
-          makeDiag(
-            loTok.line,
-            loTok.column,
-            Math.max(1, loTok.value.length),
-            "INVALID_INDEX",
-            `总线 "${name}" 的切片下界必须是数字（0-based）`,
-            `Non-numeric slice bound on "${name}"`,
-          ),
-        );
-        while (ts.peek().kind !== "eof" && !(ts.peek().kind === "punct" && ts.peek().value === "]")) ts.next();
-        ts.matchPunct("]");
-        return null;
-      }
-      const lo = parseInt(loTok.value, 10);
-      const closeTok = ts.peek();
-      if (!ts.matchPunct("]")) {
-        diagnostics.push(
-          makeDiag(loTok.line, loTok.endColumn, 1, "MISSING_BRACKET", `切片 "${name}[${hi}:${lo}" 缺少 "]"`, `Missing ']'`),
-        );
-      } else {
-        endCol = closeTok.endColumn;
-      }
-      if (width === undefined) return null;
-      if (width === 1) {
-        diagnostics.push(
-          makeDiag(
-            idTok.line,
-            idTok.column,
-            endCol - idTok.column,
-            "INVALID_INDEX",
-            `信号 "${name}" 是单比特，不能使用切片 [${hi}:${lo}]`,
-            `Slice on 1-bit signal "${name}"`,
-          ),
-        );
-        return null;
-      }
-      if (lo < 0 || hi < lo || hi >= width) {
-        diagnostics.push(
-          makeDiag(
-            idTok.line,
-            idTok.column,
-            endCol - idTok.column,
-            "INVALID_INDEX",
-            `总线 "${name}"（位宽 ${width}，有效下标 0~${width - 1}）的切片 [${hi}:${lo}] 越界或非降序`,
-            `Invalid slice ${name}[${hi}:${lo}]`,
-          ),
-        );
-        return null;
-      }
-      const bits: string[] = [];
-      for (let i = lo; i <= hi; i++) bits.push(`${name}[${i}]`);
-      return { bits, raw: `${name}[${hi}:${lo}]`, line: idTok.line, column: idTok.column, endColumn: endCol };
-    }
-
-    const closeTok = ts.peek();
-    if (!ts.matchPunct("]")) {
-      diagnostics.push(
-        makeDiag(hiTok.line, hiTok.endColumn, 1, "MISSING_BRACKET", `索引 "${name}[${hi}" 缺少 "]"`, `Missing ']'`),
-      );
-    } else {
-      endCol = closeTok.endColumn;
-    }
-    if (width === undefined) return null;
-    if (width === 1) {
-      diagnostics.push(
-        makeDiag(
-          idTok.line,
-          idTok.column,
-          endCol - idTok.column,
-          "INVALID_INDEX",
-          `信号 "${name}" 是单比特，不能使用下标 [${hi}]`,
-          `Index on 1-bit signal "${name}"`,
-        ),
-      );
-      return null;
-    }
-    if (hi < 0 || hi >= width) {
-      diagnostics.push(
-        makeDiag(
-          idTok.line,
-          idTok.column,
-          endCol - idTok.column,
-          "INVALID_INDEX",
-          `总线 "${name}"（位宽 ${width}）的下标 [${hi}] 越界（有效范围 0~${width - 1}）`,
-          `Index out of bounds ${name}[${hi}]`,
-        ),
-      );
-      return null;
-    }
-    return { bits: [`${name}[${hi}]`], raw: `${name}[${hi}]`, line: idTok.line, column: idTok.column, endColumn: endCol };
+    lo = parseInt(loTok.value, 10);
+    lastEnd = loTok.endColumn;
   }
-
-  if (width === undefined) return null;
-  return {
-    bits: expandBusSignal(name, width),
-    raw: name,
-    line: idTok.line,
-    column: idTok.column,
-    endColumn: endCol,
-  };
+  ts.skipNewlines();
+  const closeTok = ts.peek();
+  if (!ts.matchPunct("]")) {
+    diagnostics.push(
+      makeDiag(openTok.line, lastEnd, 1, "MISSING_BRACKET", `下标或切片缺少右方括号 "]"`, `Missing ']'`),
+    );
+  } else {
+    lastEnd = closeTok.endColumn;
+  }
+  return { hi, lo, line: openTok.line, column: openTok.column, endColumn: lastEnd };
 }
 
-function parseExprOrLvalue(
+function parseSrcExpr(
   ts: TokenStream,
-  role: "expr" | "lvalue",
-  scopes: SignalScopes,
   diagnostics: Diagnostic[],
-  allowTopLevelZeroExtend = false,
-): ExprResult | null {
+  insideDelim: boolean,
+): SrcExpr | null {
+  if (insideDelim) ts.skipNewlines();
   const t = ts.peek();
 
-  // Check forbidden unary operators like ~, &, |, ^, !, +, -
-  if (t.kind === "op" && t.value !== "=") {
+  if (t.kind === "op") {
     diagnostics.push(
       makeDiag(
         t.line,
         t.column,
         t.value.length,
         "BEHAVIORAL_OP_FORBIDDEN",
-        `本实验为结构级数字电路设计，禁止使用行为级运算符 "${t.value}"，请实例化 NAND/NOT/AND/OR/XOR/ADD 等元件搭建`,
+        `这里不能直接使用运算符 "${t.value}"，请声明并连接 NAND / NOT / AND / OR / XOR / ADD 等元件`,
         `Forbidden behavioral operator "${t.value}"`,
+      ),
+    );
+    ts.next();
+    return null;
+  }
+
+  let node: SrcExpr | null = null;
+
+  if (t.kind === "number") {
+    ts.next();
+    node = { kind: "number", raw: t.value, line: t.line, column: t.column, endColumn: t.endColumn };
+  } else if (t.kind === "punct" && t.value === "[") {
+    const openTok = ts.next();
+    const items: SrcExpr[] = [];
+    ts.skipNewlines();
+    while (ts.peek().kind !== "eof" && !(ts.peek().kind === "punct" && ts.peek().value === "]")) {
+      const item = parseSrcExpr(ts, diagnostics, true);
+      if (!item) break;
+      items.push(item);
+      ts.skipNewlines();
+      if (ts.matchPunct(",")) {
+        ts.skipNewlines();
+        continue;
+      }
+      break;
+    }
+    const closeTok = ts.peek();
+    if (!ts.matchPunct("]")) {
+      diagnostics.push(
+        makeDiag(openTok.line, openTok.column, 1, "MISSING_BRACKET", `拼接括号 "[" 缺少配对的 "]"`, `Missing ']'`),
+      );
+    }
+    if (items.length === 0) {
+      diagnostics.push(
+        makeDiag(openTok.line, openTok.column, 2, "EMPTY_CONCAT", `拼接括号 [] 不能为空`, `Empty concatenation`),
+      );
+      return null;
+    }
+    node = {
+      kind: "concat",
+      items,
+      line: openTok.line,
+      column: openTok.column,
+      endColumn: closeTok.kind === "punct" && closeTok.value === "]" ? closeTok.endColumn : openTok.endColumn,
+    };
+  } else if (t.kind === "ident") {
+    if (checkForbiddenKeyword(t, diagnostics)) {
+      ts.next();
+      return null;
+    }
+    const idTok = ts.next();
+
+    // Builtin wire helpers: repeat(src, n) / sext(src, width)
+    if (ts.peek().kind === "punct" && ts.peek().value === "(") {
+      if (idTok.value === "repeat" || idTok.value === "sext") {
+        const openTok = ts.next();
+        const args: SrcExpr[] = [];
+        ts.skipNewlines();
+        while (ts.peek().kind !== "eof" && !(ts.peek().kind === "punct" && ts.peek().value === ")")) {
+          const arg = parseSrcExpr(ts, diagnostics, true);
+          if (!arg) break;
+          args.push(arg);
+          ts.skipNewlines();
+          if (ts.matchPunct(",")) {
+            ts.skipNewlines();
+            continue;
+          }
+          break;
+        }
+        const closeTok = ts.peek();
+        if (!ts.matchPunct(")")) {
+          diagnostics.push(
+            makeDiag(openTok.line, openTok.column, 1, "MISSING_PAREN", `"${idTok.value}(...)" 缺少右括号 ")"`, `Missing ')'`),
+          );
+        }
+        node = {
+          kind: "builtin",
+          name: idTok.value,
+          args,
+          line: idTok.line,
+          column: idTok.column,
+          endColumn: closeTok.kind === "punct" && closeTok.value === ")" ? closeTok.endColumn : openTok.endColumn,
+        };
+      } else {
+        diagnostics.push(
+          makeDiag(
+            idTok.line,
+            idTok.column,
+            idTok.value.length,
+            "CALL_STYLE_FORBIDDEN",
+            `这里使用连线语法：请先写 "${idTok.value.toUpperCase()} u1;" 声明芯片，再用 "输入 -> u1.引脚;" 和 "u1.输出 -> ..." 连接`,
+            `Function call syntax "${idTok.value}(...)" is not used in wire syntax`,
+          ),
+        );
+        return null;
+      }
+    } else {
+      // signal or inst.pin with optional [idx] / [hi:lo]
+      let pin: string | undefined;
+      let pinLine: number | undefined;
+      let pinColumn: number | undefined;
+      let endCol = idTok.endColumn;
+      if (ts.matchPunct(".")) {
+        const pTok = ts.next();
+        if (pTok.kind !== "ident") {
+          diagnostics.push(
+            makeDiag(idTok.line, idTok.endColumn, 1, "EXPECTED_PIN", `点号 "." 后缺少引脚名，例如 ${idTok.value}.out`, `Expected pin name after '.'`),
+          );
+          return null;
+        }
+        pin = pTok.value;
+        pinLine = pTok.line;
+        pinColumn = pTok.column;
+        endCol = pTok.endColumn;
+      }
+      let slice: SliceSpec | undefined;
+      if (ts.peek().kind === "punct" && ts.peek().value === "[") {
+        const openTok = ts.next();
+        const parsedSlice = parseSliceAfterOpenBracket(ts, openTok, diagnostics);
+        if (!parsedSlice) return null;
+        slice = parsedSlice;
+        endCol = parsedSlice.endColumn;
+      }
+      node = {
+        kind: "signal",
+        name: idTok.value,
+        pin,
+        pinLine,
+        pinColumn,
+        slice,
+        line: idTok.line,
+        column: idTok.column,
+        endColumn: endCol,
+      };
+    }
+  } else {
+    diagnostics.push(
+      makeDiag(
+        t.line,
+        t.column,
+        Math.max(1, t.value.length),
+        "EXPECTED_EXPR",
+        `这里需要一个信号、元件输出引脚（如 n1.out）或数字，但遇到了 "${t.value || "换行/结尾"}"`,
+        `Expected wire source, got "${t.value}"`,
       ),
     );
     return null;
   }
 
-  // Concatenation {a, b} or replication {N{a}}
-  if (t.kind === "punct" && t.value === "{") {
-    const openTok = ts.next();
-    if (role === "expr" && ts.peek().kind === "number" && ts.peek(1).kind === "punct" && ts.peek(1).value === "{") {
-      // Replication {N{expr}}
-      const countTok = ts.next();
-      const count = parseInt(countTok.value, 10);
-      ts.matchPunct("{");
-      if (count < 1 || count > 256) {
-        diagnostics.push(
-          makeDiag(
-            countTok.line,
-            countTok.column,
-            countTok.value.length,
-            "INVALID_REPLICATION",
-            `复制拼接次数 ${count} 不合法（需在 1~256 之间）`,
-            `Invalid replication count ${count}`,
-          ),
-        );
-        return null;
-      }
-      const innerParts: ExprResult[] = [];
-      while (ts.peek().kind !== "eof" && !(ts.peek().kind === "punct" && ts.peek().value === "}")) {
-        const part = parseExprOrLvalue(ts, "expr", scopes, diagnostics, false);
-        if (part) innerParts.push(part);
-        if (!ts.matchPunct(",")) break;
-      }
-      if (!ts.matchPunct("}")) {
-        diagnostics.push(
-          makeDiag(openTok.line, openTok.column, 1, "MISSING_BRACE", `复制拼接缺少内层 "}"`, `Missing inner '}'`),
-        );
-      }
-      const closeTok = ts.peek();
-      if (!ts.matchPunct("}")) {
-        diagnostics.push(
-          makeDiag(openTok.line, openTok.column, 1, "MISSING_BRACE", `复制拼接缺少外层 "}"`, `Missing outer '}'`),
-        );
-      }
-      if (innerParts.length === 0) return null;
-      const singleBits: string[] = [];
-      for (let i = innerParts.length - 1; i >= 0; i--) {
-        singleBits.push(...innerParts[i].bits);
-      }
-      const repeated: string[] = [];
-      for (let r = 0; r < count; r++) repeated.push(...singleBits);
-      return {
-        bits: repeated,
-        raw: `{${count}{${innerParts.map((p) => p.raw).join(", ")}}}`,
-        line: openTok.line,
-        column: openTok.column,
-        endColumn: closeTok.endColumn,
-      };
-    }
-
-    const parts: ExprResult[] = [];
-    while (ts.peek().kind !== "eof" && !(ts.peek().kind === "punct" && ts.peek().value === "}")) {
-      const part = parseExprOrLvalue(ts, role, scopes, diagnostics, false);
-      if (part) parts.push(part);
-      else break;
-      if (!ts.matchPunct(",")) break;
-    }
-    const closeTok = ts.peek();
-    if (!ts.matchPunct("}")) {
-      diagnostics.push(
-        makeDiag(openTok.line, openTok.column, 1, "MISSING_BRACE", `拼接表达式缺少右花括号 "}"`, `Missing '}'`),
-      );
-    }
-    if (parts.length === 0) return null;
-    // MSB -> LSB written left-to-right, convert to LSB-first
-    const bits: string[] = [];
-    for (let i = parts.length - 1; i >= 0; i--) {
-      bits.push(...parts[i].bits);
-    }
-    return {
-      bits,
-      raw: `{${parts.map((p) => p.raw).join(", ")}}`,
-      line: openTok.line,
-      column: openTok.column,
-      endColumn: closeTok.endColumn,
-    };
+  // Trailing forbidden operator right after expression
+  if (node && ts.peek().kind === "op") {
+    const opTok = ts.peek();
+    diagnostics.push(
+      makeDiag(
+        opTok.line,
+        opTok.column,
+        opTok.value.length,
+        "BEHAVIORAL_OP_FORBIDDEN",
+        `这里不能直接使用运算符 "${opTok.value}"，请声明并连接逻辑或算术元件`,
+        `Forbidden behavioral operator "${opTok.value}"`,
+      ),
+    );
+    return null;
   }
 
-  // Sized literal
-  if (role === "expr" && t.kind === "sized_literal") {
-    ts.next();
-    const bits = parseSizedLiteral(t.value, t.line, t.column, diagnostics);
-    if (!bits) return null;
-    return { bits, raw: t.value, line: t.line, column: t.column, endColumn: t.endColumn };
-  }
-
-  // Plain 0 or 1 literal
-  if (role === "expr" && t.kind === "number") {
-    ts.next();
-    if (t.value !== "0" && t.value !== "1") {
-      diagnostics.push(
-        makeDiag(
-          t.line,
-          t.column,
-          t.value.length,
-          "INVALID_LITERAL",
-          `无位宽常量只能为 0 或 1；多位常量请注明位宽（如 8'd${t.value} 或 16'h...）`,
-          `Invalid unsized literal "${t.value}"`,
-        ),
-      );
-      return null;
-    }
-    const result: ExprResult = {
-      bits: [t.value],
-      raw: t.value,
-      line: t.line,
-      column: t.column,
-      endColumn: t.endColumn,
-      isZeroLiteral: allowTopLevelZeroExtend && t.value === "0",
-    };
-    return result;
-  }
-
-  // Signal reference
-  if (t.kind === "ident") {
-    const ref = parseSignalRef(ts, role, scopes, diagnostics);
-    if (!ref) return null;
-    // Detect trailing binary behavioral operator right after operand
-    const nextTok = ts.peek();
-    if (role === "expr" && nextTok.kind === "op") {
-      diagnostics.push(
-        makeDiag(
-          nextTok.line,
-          nextTok.column,
-          nextTok.value.length,
-          "BEHAVIORAL_OP_FORBIDDEN",
-          `本实验为结构级数字电路设计，禁止使用行为级运算符 "${nextTok.value}"，请实例化逻辑或算术元件搭建`,
-          `Forbidden behavioral operator "${nextTok.value}"`,
-        ),
-      );
-      return null;
-    }
-    return ref;
-  }
-
-  diagnostics.push(
-    makeDiag(
-      t.line,
-      t.column,
-      Math.max(1, t.value.length),
-      "EXPECTED_EXPR",
-      role === "expr"
-        ? `此处需要有效的信号、常量（如 1'b0 / 8'b0）或拼接表达式，但遇到了 "${t.value || "文件结尾"}"`
-        : `此处需要可赋值的输出端口或线网，但遇到了 "${t.value || "文件结尾"}"`,
-      `Unexpected token "${t.value}"`,
-    ),
-  );
-  return null;
+  return node;
 }
 
-function compareInterfaces(
-  actualIn: SignalDecl[],
-  actualOut: SignalDecl[],
-  expectedIn: SignalDecl[],
-  expectedOut: SignalDecl[],
-): boolean {
-  const sig = (list: SignalDecl[]) =>
-    list
-      .map((d) => `${d.name}[${d.width}]`)
-      .sort()
-      .join(",");
-  return sig(actualIn) === sig(expectedIn) && sig(actualOut) === sig(expectedOut);
+function parseDstTarget(ts: TokenStream, diagnostics: Diagnostic[]): DstTarget | null {
+  ts.skipNewlines();
+  const idTok = ts.peek();
+  if (idTok.kind !== "ident") {
+    diagnostics.push(
+      makeDiag(
+        idTok.line,
+        idTok.column,
+        Math.max(1, idTok.value.length),
+        "EXPECTED_TARGET",
+        `箭头 "->" 后面需要写输出端口名或元件输入引脚（如 n1.in1）`,
+        `Expected wire destination, got "${idTok.value}"`,
+      ),
+    );
+    return null;
+  }
+  if (checkForbiddenKeyword(idTok, diagnostics)) {
+    ts.next();
+    return null;
+  }
+  ts.next();
+
+  let pin: string | undefined;
+  let pinLine: number | undefined;
+  let pinColumn: number | undefined;
+  let endCol = idTok.endColumn;
+  if (ts.matchPunct(".")) {
+    const pTok = ts.next();
+    if (pTok.kind !== "ident") {
+      diagnostics.push(
+        makeDiag(idTok.line, idTok.endColumn, 1, "EXPECTED_PIN", `点号 "." 后缺少引脚名，例如 ${idTok.value}.in1`, `Expected pin name after '.'`),
+      );
+      return null;
+    }
+    pin = pTok.value;
+    pinLine = pTok.line;
+    pinColumn = pTok.column;
+    endCol = pTok.endColumn;
+  }
+
+  let slice: SliceSpec | undefined;
+  if (ts.peek().kind === "punct" && ts.peek().value === "[") {
+    const openTok = ts.next();
+    const parsedSlice = parseSliceAfterOpenBracket(ts, openTok, diagnostics);
+    if (!parsedSlice) return null;
+    slice = parsedSlice;
+    endCol = parsedSlice.endColumn;
+  }
+
+  return {
+    name: idTok.value,
+    pin,
+    pinLine,
+    pinColumn,
+    slice,
+    line: idTok.line,
+    column: idTok.column,
+    endColumn: endCol,
+  };
+}
+
+function parseInlineHeaderDecls(
+  ts: TokenStream,
+  inputDecls: SignalDecl[],
+  outputDecls: SignalDecl[],
+  seenIds: Set<string>,
+  diagnostics: Diagnostic[],
+  forbidInline: boolean,
+): void {
+  while (ts.peek().kind !== "eof") {
+    ts.skipStmtSeparators();
+    const t = ts.peek();
+    if (
+      t.kind === "ident" &&
+      (t.value === "in" || t.value === "out") &&
+      ts.peek(1).kind === "punct" &&
+      ts.peek(1).value === ":"
+    ) {
+      const dirTok = ts.next();
+      ts.next(); // consume ':'
+      if (forbidInline) {
+        diagnostics.push(
+          makeDiag(
+            dirTok.line,
+            dirTok.column,
+            dirTok.value.length + 1,
+            "PORT_IN_BODY",
+            `本关的输入/输出接口已经固定好了，不需要再写 "${dirTok.value}:"`,
+            `Unexpected inline port header "${dirTok.value}:"`,
+          ),
+        );
+        ts.syncToStmtEnd();
+        continue;
+      }
+      const isInput = dirTok.value === "in";
+      while (ts.peek().kind !== "eof" && ts.peek().kind !== "newline" && !(ts.peek().kind === "punct" && ts.peek().value === ";")) {
+        const idTok = ts.peek();
+        if (idTok.kind !== "ident") {
+          diagnostics.push(
+            makeDiag(idTok.line, idTok.column, Math.max(1, idTok.value.length), "PORT_SYNTAX", `接口声明 "${dirTok.value}:" 里期望信号名`, "Expected port name"),
+          );
+          ts.syncToStmtEnd();
+          break;
+        }
+        ts.next();
+        let width = 1;
+        if (ts.peek().kind === "punct" && ts.peek().value === "[") {
+          const openTok = ts.next();
+          const slice = parseSliceAfterOpenBracket(ts, openTok, diagnostics);
+          if (slice) {
+            if (slice.lo === undefined || slice.lo !== 0 || slice.hi < 0 || slice.hi > 255) {
+              diagnostics.push(
+                makeDiag(
+                  slice.line,
+                  slice.column,
+                  slice.endColumn - slice.column,
+                  "INVALID_BUS_WIDTH",
+                  `总线位宽请写成 [高位:0] 格式（位宽 1~256），例如 [7:0]`,
+                  `Invalid bus width syntax`,
+                ),
+              );
+            } else {
+              width = slice.hi + 1;
+            }
+          }
+        }
+        if (seenIds.has(idTok.value)) {
+          diagnostics.push(
+            makeDiag(idTok.line, idTok.column, idTok.value.length, "DUPLICATE_ID", `端口 "${idTok.value}" 重复声明`, `Duplicate port "${idTok.value}"`),
+          );
+        } else {
+          seenIds.add(idTok.value);
+          const decl: SignalDecl = { name: idTok.value, width, line: idTok.line, column: idTok.column };
+          if (isInput) inputDecls.push(decl);
+          else outputDecls.push(decl);
+        }
+        if (ts.matchPunct(",")) continue;
+        break;
+      }
+      continue;
+    }
+    if (t.kind === "ident" && t.value.toLowerCase() === "chip" && !forbidInline) {
+      ts.next();
+      if (ts.peek().kind === "ident") ts.next();
+      ts.syncToStmtEnd();
+      continue;
+    }
+    break;
+  }
 }
 
 /**
- * 将结构级 Verilog (ET-HDL) 源码编译为可仿真的器件图与诊断列表。
- * 零 DOM / Node 依赖。
+ * 将 C++ 风格极简连线语法（<TYPE> id1, id2; 与 src -> dst1, dst2;）
+ * 编译为可仿真的器件图与中文诊断列表。零 DOM / Node 依赖。
  */
 export function compileDesign(source: string, options: VerifyOptions = {}): CompiledDesign {
   const diagnostics: Diagnostic[] = [];
@@ -1068,843 +1087,888 @@ export function compileDesign(source: string, options: VerifyOptions = {}): Comp
   const tokens = tokenize(source, diagnostics);
   const ts = new TokenStream(tokens);
 
-  if (!ts.matchIdent("module")) {
-    const t = ts.peek();
-    diagnostics.push(
-      makeDiag(
-        t.line,
-        t.column,
-        Math.max(1, t.value.length),
-        "MISSING_MODULE",
-        `设计必须以 "module 模块名 ( ... );" 开头`,
-        "Missing module header",
-      ),
-    );
-    return emptyCompiled(diagnostics);
-  }
-
-  const modNameTok = ts.next();
-  const moduleName = modNameTok.kind === "ident" ? modNameTok.value : "";
-  if (modNameTok.kind !== "ident") {
-    diagnostics.push(
-      makeDiag(
-        modNameTok.line,
-        modNameTok.column,
-        Math.max(1, modNameTok.value.length),
-        "INVALID_ID",
-        `模块名 "${modNameTok.value}" 不合法，只能以字母或下划线开头`,
-        `Invalid module name "${modNameTok.value}"`,
-      ),
-    );
-  }
-
-  if (!ts.matchPunct("(")) {
-    const t = ts.peek();
-    diagnostics.push(
-      makeDiag(t.line, t.column, Math.max(1, t.value.length), "MISSING_PAREN", `模块名后缺少端口列表左括号 "("`, "Missing '('"),
-    );
-  }
-
+  let moduleName = "";
   const inputDecls: SignalDecl[] = [];
   const outputDecls: SignalDecl[] = [];
-  const wireDecls: SignalDecl[] = [];
-  const inputWidths = new Map<string, number>();
-  const outputWidths = new Map<string, number>();
-  const wireWidths = new Map<string, number>();
   const seenIds = new Set<string>();
 
-  // Parse port list inside (...)
-  let curDir: "input" | "output" | null = null;
-  let curWidth = 1;
-  while (ts.peek().kind !== "eof" && !(ts.peek().kind === "punct" && ts.peek().value === ")")) {
-    const t = ts.peek();
-    if (t.kind === "punct" && t.value === ",") {
-      ts.next();
-      continue;
-    }
-    if (t.kind === "punct" && t.value === ";") {
-      diagnostics.push(
-        makeDiag(t.line, t.column, 1, "PORT_SYNTAX", `端口列表内部请使用逗号 "," 分隔，不要使用分号 ";"`, `Semicolon inside port list`),
-      );
-      ts.next();
-      continue;
-    }
-    if (t.kind === "ident" && (t.value === "input" || t.value === "output")) {
-      curDir = t.value;
-      ts.next();
-      // Reject "output reg ..."
-      if (ts.peek().kind === "ident" && ts.peek().value === "reg") {
-        const regTok = ts.next();
-        diagnostics.push(
-          makeDiag(
-            regTok.line,
-            regTok.column,
-            regTok.value.length,
-            "BEHAVIORAL_CONSTRUCT_FORBIDDEN",
-            `本实验为结构级数字电路设计，禁止使用 "reg"，请使用 "wire" 与 DFF/REG 元件构建时序逻辑`,
-            `Forbidden keyword "reg"`,
-          ),
-        );
-      }
-      // Reject "input wire ..." silently or allow gracefully
-      if (ts.peek().kind === "ident" && ts.peek().value === "wire") {
-        ts.next();
-      }
-      const w = parseWidthDecl(ts, diagnostics);
-      curWidth = w ?? 1;
-      continue;
-    }
-    if (t.kind === "ident") {
-      const idTok = ts.next();
-      if (!curDir) {
-        diagnostics.push(
-          makeDiag(
-            idTok.line,
-            idTok.column,
-            idTok.value.length,
-            "PORT_SYNTAX",
-            `端口 "${idTok.value}" 缺少方向关键字（input 或 output）`,
-            `Port "${idTok.value}" missing direction`,
-          ),
-        );
-        continue;
-      }
-      if (BEHAVIORAL_KEYWORDS.has(idTok.value)) {
-        diagnostics.push(
-          makeDiag(
-            idTok.line,
-            idTok.column,
-            idTok.value.length,
-            "BEHAVIORAL_CONSTRUCT_FORBIDDEN",
-            `本实验为结构级数字电路设计，禁止使用关键字 "${idTok.value}"`,
-            `Forbidden keyword "${idTok.value}"`,
-          ),
-        );
-        continue;
-      }
-      if (seenIds.has(idTok.value)) {
-        diagnostics.push(
-          makeDiag(
-            idTok.line,
-            idTok.column,
-            idTok.value.length,
-            "DUPLICATE_ID",
-            `端口 "${idTok.value}" 被重复声明`,
-            `Duplicate port "${idTok.value}"`,
-          ),
-        );
-        continue;
-      }
-      seenIds.add(idTok.value);
-      const decl: SignalDecl = { name: idTok.value, width: curWidth, line: idTok.line, column: idTok.column };
-      if (curDir === "input") {
-        inputDecls.push(decl);
-        inputWidths.set(idTok.value, curWidth);
-      } else {
-        outputDecls.push(decl);
-        outputWidths.set(idTok.value, curWidth);
-      }
-      continue;
-    }
-    diagnostics.push(
-      makeDiag(t.line, t.column, Math.max(1, t.value.length), "PORT_SYNTAX", `端口列表中出现意外符号 "${t.value}"`, `Unexpected "${t.value}" in port list`),
-    );
-    ts.next();
-  }
-
-  if (!ts.matchPunct(")")) {
-    const t = ts.peek();
-    diagnostics.push(
-      makeDiag(t.line, t.column, 1, "MISSING_PAREN", `端口列表缺少右括号 ")"`, `Missing ')'`),
-    );
-  }
-  if (!ts.matchPunct(";")) {
-    const t = ts.peek();
-    diagnostics.push(
-      makeDiag(t.line, t.column, Math.max(1, t.value.length), "MISSING_SEMICOLON", `模块头端口列表 ")" 后缺少分号 ";"`, `Missing ';' after module header`),
-    );
-  }
-
-  // Validate interface against mission specification
   if (options.expectedIface) {
-    const expected = parseModuleHeader(options.expectedIface);
-    const nameMismatch =
-      expected.moduleName && moduleName && expected.moduleName.toUpperCase() !== moduleName.toUpperCase();
-    const ioMismatch = !compareInterfaces(inputDecls, outputDecls, expected.inputs, expected.outputs);
-    if (nameMismatch || ioMismatch) {
-      diagnostics.push(
-        makeDiag(
-          modNameTok.line,
-          modNameTok.column,
-          Math.max(1, moduleName.length || 6),
-          "IFACE_MISMATCH",
-          nameMismatch
-            ? `模块名 "${moduleName}" 与规格要求的 "${expected.moduleName}" 不一致`
-            : `模块端口名称或位宽与规格说明书不一致，请检查 input / output 定义`,
-          `Interface mismatch against specification`,
-        ),
-      );
+    const parsedIface = parseModuleHeader(options.expectedIface);
+    moduleName = parsedIface.moduleName;
+    for (const d of parsedIface.inputs) {
+      inputDecls.push(d);
+      seenIds.add(d.name);
+    }
+    for (const d of parsedIface.outputs) {
+      outputDecls.push(d);
+      seenIds.add(d.name);
     }
   }
 
-  const scopes: SignalScopes = {
-    inputs: inputWidths,
-    outputs: outputWidths,
-    wires: wireWidths,
-  };
+  parseInlineHeaderDecls(ts, inputDecls, outputDecls, seenIds, diagnostics, Boolean(options.expectedIface));
 
-  interface RawDriver {
-    src: string; // '0' | '1' | inputPin | inst.outPin | wireBit
-    dst: string; // outputPin | inst.inPin | wireBit
-    raw: string;
-    line: number;
-    column: number;
-    endColumn: number;
-  }
+  const inputWidths = new Map<string, number>(inputDecls.map((d) => [d.name, d.width]));
+  const outputWidths = new Map<string, number>(outputDecls.map((d) => [d.name, d.width]));
 
-  const rawDrivers: RawDriver[] = [];
-  const driverByDst = new Map<string, RawDriver>();
-  const wireReadLocs = new Map<string, { line: number; column: number; endColumn: number; raw: string }>();
+  const allowedDevices = getAllowedDeviceSet(options);
   const parts: PartDecl[] = [];
   const devices = new Map<string, Device>();
   const deviceWidths = new Map<string, { inputs: Map<string, number>; outputs: Map<string, number> }>();
-  const allowedDevices = getAllowedDeviceSet(options);
+  const wireStmts: WireStmt[] = [];
 
-  const recordDriver = (drv: RawDriver) => {
-    const prev = driverByDst.get(drv.dst);
-    if (prev) {
-      diagnostics.push(
-        makeDiag(
-          drv.line,
-          drv.column,
-          Math.max(1, drv.endColumn - drv.column),
-          "MULTI_DRIVER",
-          `信号 "${drv.dst}" 存在多个驱动源（此前已在第 ${prev.line} 行被驱动）`,
-          `Multiple drivers on "${drv.dst}"`,
-        ),
-      );
-      return;
-    }
-    driverByDst.set(drv.dst, drv);
-    rawDrivers.push(drv);
-  };
-
-  const isWireBit = (bit: string): boolean => {
-    if (bit === "0" || bit === "1") return false;
-    const base = bit.split("[")[0];
-    return wireWidths.has(base);
-  };
-
-  const recordRead = (bit: string, line: number, column: number, endColumn: number, raw: string) => {
-    if (isWireBit(bit) && !wireReadLocs.has(bit)) {
-      wireReadLocs.set(bit, { line, column, endColumn, raw });
-    }
-  };
-
-  // Parse module body
-  let foundEndmodule = false;
+  // ===== Pass 1: 收集所有元件声明，并解析全部连线语句 =====
   while (ts.peek().kind !== "eof") {
-    const t = ts.peek();
-    if (t.kind === "ident" && t.value === "endmodule") {
-      foundEndmodule = true;
-      ts.next();
-      break;
-    }
+    ts.skipStmtSeparators();
+    if (ts.peek().kind === "eof") break;
 
-    if (t.kind !== "ident") {
-      diagnostics.push(
-        makeDiag(
-          t.line,
-          t.column,
-          Math.max(1, t.value.length),
-          "UNEXPECTED_TOKEN",
-          `模块体内出现无法解析的符号 "${t.value}"`,
-          `Unexpected token "${t.value}"`,
-        ),
-      );
-      ts.syncToSemiOrEnd();
+    const firstTok = ts.peek();
+    if (checkForbiddenKeyword(firstTok, diagnostics)) {
+      ts.syncToStmtEnd();
       continue;
     }
 
-    // Forbidden behavioral constructs
-    if (BEHAVIORAL_KEYWORDS.has(t.value)) {
-      diagnostics.push(
-        makeDiag(
-          t.line,
-          t.column,
-          t.value.length,
-          "BEHAVIORAL_CONSTRUCT_FORBIDDEN",
-          `本实验为结构级数字电路设计，禁止使用 "${t.value}"；请使用 wire 与 DFF/REG/MUX 等元件搭建`,
-          `Forbidden keyword "${t.value}"`,
-        ),
-      );
-      ts.syncToSemiOrEnd();
-      continue;
-    }
+    // 元件声明语句：<TYPE> id1, id2, ...;
+    if (firstTok.kind === "ident" && ts.peek(1).kind === "ident") {
+      const typeTok = ts.next();
+      const rawType = typeTok.value;
+      const canonType = rawType.toUpperCase();
 
-    // Wire declaration: wire [hi:0] w1, w2;
-    if (t.value === "wire") {
-      ts.next();
-      const w = parseWidthDecl(ts, diagnostics);
-      const width = w ?? 1;
-      let count = 0;
+      const allowed = allowedDevices.has(canonType);
+      const known = isBuiltinDeviceType(canonType) || canonType === "CTRL_UNIT";
+      if (!allowed) {
+        const firstInstTok = ts.peek();
+        diagnostics.push(
+          makeDiag(
+            typeTok.line,
+            typeTok.column,
+            rawType.length,
+            known ? "LOCKED_PART_TYPE" : "UNKNOWN_PART_TYPE",
+            known
+              ? `元件 "${canonType}" 尚未解锁，请先完成对应前置关卡`
+              : `不认识元件 "${rawType}"；如果是想连线，请写成 "${rawType} -> ${firstInstTok.value}"`,
+            `Unknown or locked device type "${rawType}"`,
+          ),
+        );
+      }
+
       while (ts.peek().kind !== "eof") {
-        const idTok = ts.peek();
-        if (idTok.kind !== "ident") {
+        const instTok = ts.peek();
+        if (instTok.kind !== "ident") {
           diagnostics.push(
             makeDiag(
-              idTok.line,
-              idTok.column,
-              Math.max(1, idTok.value.length),
+              instTok.line,
+              instTok.column,
+              Math.max(1, instTok.value.length),
               "INVALID_ID",
-              `wire 声明中期望线网名称，但遇到了 "${idTok.value}"`,
-              `Expected wire name`,
+              `元件声明 "${rawType}" 后面需要写芯片名字（如 ${rawType} u1, u2;）`,
+              `Expected instance name after "${rawType}"`,
+            ),
+          );
+          ts.syncToStmtEnd();
+          break;
+        }
+        if (checkForbiddenKeyword(instTok, diagnostics)) {
+          ts.syncToStmtEnd();
+          break;
+        }
+        ts.next();
+        const instId = instTok.value;
+
+        if (allowed) {
+          if (seenIds.has(instId)) {
+            diagnostics.push(
+              makeDiag(
+                instTok.line,
+                instTok.column,
+                instId.length,
+                "DUPLICATE_ID",
+                `名字 "${instId}" 已经用过了（不能和端口或其他芯片重名）`,
+                `Duplicate id "${instId}"`,
+              ),
+            );
+          } else if (parts.length >= MAX_PART_COUNT) {
+            diagnostics.push(
+              makeDiag(
+                instTok.line,
+                instTok.column,
+                instId.length,
+                "TOO_MANY_PARTS",
+                `元件数量超过上限（最多 ${MAX_PART_COUNT} 个）`,
+                "Too many parts",
+              ),
+            );
+          } else {
+            const dev = instantiateDevice(instId, canonType, options, depth, diagnostics, typeTok.line, typeTok.column);
+            if (dev) {
+              seenIds.add(instId);
+              parts.push({ id: instId, type: canonType, line: instTok.line, column: instTok.column, typeColumn: typeTok.column });
+              devices.set(instId, dev);
+              deviceWidths.set(instId, getDeviceBusWidths(dev));
+            }
+          }
+        }
+
+        if (ts.matchPunct(",")) {
+          ts.skipNewlines();
+          continue;
+        }
+        if (ts.peek().kind === "punct" && ts.peek().value === ";") {
+          ts.next();
+          break;
+        }
+        if (ts.peek().kind === "newline") {
+          const nlIdx = ts.pos;
+          ts.skipNewlines();
+          if (ts.peek().kind === "punct" && ts.peek().value === ",") {
+            ts.next();
+            ts.skipNewlines();
+            continue;
+          }
+          if (ts.peek().kind === "punct" && ts.peek().value === ";") {
+            ts.next();
+            break;
+          }
+          diagnostics.push(
+            makeDiag(
+              instTok.line,
+              instTok.endColumn,
+              1,
+              "MISSING_SEMICOLON",
+              `语句末尾缺少分号 ";"（请写成 ${rawType} ${instId};）`,
+              `Missing ';' after device declaration`,
+            ),
+          );
+          ts.pos = nlIdx;
+          ts.skipNewlines();
+          break;
+        }
+        if (ts.peek().kind === "eof") {
+          diagnostics.push(
+            makeDiag(
+              instTok.line,
+              instTok.endColumn,
+              1,
+              "MISSING_SEMICOLON",
+              `语句末尾缺少分号 ";"（请写成 ${rawType} ${instId};）`,
+              `Missing ';' after device declaration`,
             ),
           );
           break;
         }
-        ts.next();
-        count++;
-        if (seenIds.has(idTok.value)) {
-          diagnostics.push(
-            makeDiag(
-              idTok.line,
-              idTok.column,
-              idTok.value.length,
-              "DUPLICATE_ID",
-              `标识符 "${idTok.value}" 被重复声明`,
-              `Duplicate id "${idTok.value}"`,
-            ),
-          );
-        } else {
-          seenIds.add(idTok.value);
-          wireDecls.push({ name: idTok.value, width, line: idTok.line, column: idTok.column });
-          wireWidths.set(idTok.value, width);
-        }
-        if (ts.matchPunct(",")) continue;
-        if (ts.matchPunct(";")) break;
         const badTok = ts.peek();
         diagnostics.push(
           makeDiag(
             badTok.line,
             badTok.column,
             Math.max(1, badTok.value.length),
-            "MISSING_SEMICOLON",
-            `wire 声明缺少分号 ";" 或逗号 ","`,
-            `Missing ';' after wire declaration`,
+            "PART_SYNTAX",
+            `多个芯片名之间请用逗号 "," 分隔，语句末尾必须加分号 ";"`,
+            `Expected ',' or ';' in device declaration`,
           ),
         );
-        ts.syncToSemiOrEnd();
+        ts.syncToStmtEnd();
         break;
       }
-      if (count === 0) ts.syncToSemiOrEnd();
       continue;
     }
 
-    // Continuous assignment: assign lhs = expr;
-    if (t.value === "assign") {
-      const assignTok = ts.next();
-      const lhs = parseExprOrLvalue(ts, "lvalue", scopes, diagnostics, false);
-      if (!lhs) {
-        ts.syncToSemiOrEnd();
+    // 连线语句：<src> -> <dst1>, <dst2>, ...;
+    const src = parseSrcExpr(ts, diagnostics, false);
+    if (!src) {
+      ts.syncToStmtEnd();
+      continue;
+    }
+
+    const arrowTok = ts.peek();
+    if (arrowTok.kind === "punct" && arrowTok.value === "=") {
+      diagnostics.push(
+        makeDiag(
+          arrowTok.line,
+          arrowTok.column,
+          1,
+          "ASSIGN_SYNTAX_FORBIDDEN",
+          `请使用连线箭头 "->" 而不是 "="：先声明芯片（如 "NAND n1;"），再用 "in1 -> n1.in1;" 连接`,
+          `Unexpected '=' in wire syntax`,
+        ),
+      );
+      ts.syncToStmtEnd();
+      continue;
+    }
+    if (arrowTok.kind !== "arrow") {
+      diagnostics.push(
+        makeDiag(
+          arrowTok.line,
+          arrowTok.column,
+          Math.max(1, arrowTok.value.length),
+          "MISSING_ARROW",
+          `连线语句缺少箭头 "->"，正确写法例如：in1 -> n1.in1;`,
+          `Expected '->' in wire statement`,
+        ),
+      );
+      ts.syncToStmtEnd();
+      continue;
+    }
+    ts.next(); // consume '->'
+
+    const dsts: DstTarget[] = [];
+    while (ts.peek().kind !== "eof") {
+      const dst = parseDstTarget(ts, diagnostics);
+      if (!dst) {
+        ts.syncToStmtEnd();
+        break;
+      }
+      dsts.push(dst);
+
+      if (ts.matchPunct(",")) {
+        ts.skipNewlines();
         continue;
       }
-      const eqTok = ts.peek();
-      if (!(eqTok.kind === "op" && eqTok.value === "=")) {
+      if (ts.peek().kind === "arrow") {
+        const extraArrow = ts.peek();
         diagnostics.push(
           makeDiag(
-            eqTok.line,
-            eqTok.column,
-            Math.max(1, eqTok.value.length),
-            "EXPECTED_ASSIGN_EQ",
-            `assign 语句左侧 "${lhs.raw}" 后缺少 "="`,
-            `Expected '=' in assign`,
+            extraArrow.line,
+            extraArrow.column,
+            2,
+            "CHAINED_ARROW",
+            `每条连线只能写一个 "->"，请把串联连线拆成两行`,
+            `Chained '->' is not allowed`,
           ),
         );
-        ts.syncToSemiOrEnd();
-        continue;
+        ts.syncToStmtEnd();
+        break;
       }
-      ts.next();
-      const rhs = parseExprOrLvalue(ts, "expr", scopes, diagnostics, true);
-      if (!rhs) {
-        ts.syncToSemiOrEnd();
-        continue;
+      if (ts.peek().kind === "punct" && ts.peek().value === ";") {
+        ts.next();
+        break;
       }
-      if (!ts.matchPunct(";")) {
-        const errTok = ts.peek();
-        diagnostics.push(
-          makeDiag(
-            errTok.line,
-            errTok.column,
-            Math.max(1, errTok.value.length),
-            "MISSING_SEMICOLON",
-            `assign 语句结尾缺少分号 ";"`,
-            `Missing ';' after assign`,
-          ),
-        );
-        ts.syncToSemiOrEnd();
-      }
-
-      let rhsBits = rhs.bits;
-      if (rhs.isZeroLiteral && lhs.bits.length > 1) {
-        rhsBits = new Array<string>(lhs.bits.length).fill("0");
-      }
-      if (lhs.bits.length !== rhsBits.length) {
-        diagnostics.push(
-          makeDiag(
-            assignTok.line,
-            assignTok.column,
-            Math.max(1, rhs.endColumn - assignTok.column),
-            "BUS_WIDTH_MISMATCH",
-            `assign 位宽不匹配：左端 "${lhs.raw}" 为 ${lhs.bits.length} 位，右端 "${rhs.raw}" 为 ${rhsBits.length} 位`,
-            `Width mismatch in assign (${lhs.bits.length} vs ${rhsBits.length})`,
-          ),
-        );
-        continue;
-      }
-      for (let i = 0; i < lhs.bits.length; i++) {
-        recordRead(rhsBits[i], rhs.line, rhs.column, rhs.endColumn, rhs.raw);
-        recordDriver({
-          src: rhsBits[i],
-          dst: lhs.bits[i],
-          raw: `${rhs.raw} -> ${lhs.raw}`,
-          line: assignTok.line,
-          column: assignTok.column,
-          endColumn: rhs.endColumn,
-        });
-      }
-      continue;
-    }
-
-    // Disallow input/output re-declarations inside module body
-    if (t.value === "input" || t.value === "output") {
-      diagnostics.push(
-        makeDiag(
-          t.line,
-          t.column,
-          t.value.length,
-          "PORT_IN_BODY",
-          `请将 "${t.value}" 端口声明写在模块头 module NAME ( ... ); 的括号内部`,
-          `Port declaration inside module body`,
-        ),
-      );
-      ts.syncToSemiOrEnd();
-      continue;
-    }
-
-    // Module instantiation: TYPE inst_name ( .port(expr), ... );
-    const typeTok = ts.next();
-    const rawType = typeTok.value;
-    const canonType = rawType.toUpperCase();
-    const instTok = ts.peek();
-    if (instTok.kind !== "ident") {
-      diagnostics.push(
-        makeDiag(
-          typeTok.line,
-          typeTok.column,
-          typeTok.value.length,
-          "PART_SYNTAX",
-          `无法解析语句 "${rawType}"：元件实例化格式应为「元件类型 实例名(.端口(信号));」，例如 NAND u1(.a(a), .b(b), .y(y));`,
-          `Invalid statement or instantiation "${rawType}"`,
-        ),
-      );
-      ts.syncToSemiOrEnd();
-      continue;
-    }
-    ts.next();
-    const instId = instTok.value;
-
-    if (!ts.matchPunct("(")) {
-      const badTok = ts.peek();
-      diagnostics.push(
-        makeDiag(
-          badTok.line,
-          badTok.column,
-          Math.max(1, badTok.value.length),
-          "PART_SYNTAX",
-          `元件实例 "${instId}" 后缺少端口连接左括号 "("`,
-          `Missing '(' in instantiation "${instId}"`,
-        ),
-      );
-      ts.syncToSemiOrEnd();
-      continue;
-    }
-
-    let instValid = true;
-    if (seenIds.has(instId)) {
-      diagnostics.push(
-        makeDiag(
-          instTok.line,
-          instTok.column,
-          instId.length,
-          "DUPLICATE_ID",
-          `实例名或标识符 "${instId}" 被重复声明`,
-          `Duplicate id "${instId}"`,
-        ),
-      );
-      instValid = false;
-    } else if (!allowedDevices.has(canonType)) {
-      const known = isBuiltinDeviceType(canonType) || canonType === "CTRL_UNIT";
-      diagnostics.push(
-        makeDiag(
-          typeTok.line,
-          typeTok.column,
-          rawType.length,
-          known ? "LOCKED_PART_TYPE" : "UNKNOWN_PART_TYPE",
-          known
-            ? `元件类型 "${canonType}" 尚未解锁，请先完成对应前置实验`
-            : `未知的元件类型 "${rawType}"，请检查拼写`,
-          `Unknown or locked device type "${rawType}"`,
-        ),
-      );
-      instValid = false;
-    } else if (parts.length >= MAX_PART_COUNT) {
-      diagnostics.push(
-        makeDiag(
-          typeTok.line,
-          typeTok.column,
-          rawType.length,
-          "TOO_MANY_PARTS",
-          `元件数量超过上限（最多 ${MAX_PART_COUNT} 个）`,
-          "Too many parts",
-        ),
-      );
-      instValid = false;
-    }
-
-    let dev: Device | null = null;
-    let dw: { inputs: Map<string, number>; outputs: Map<string, number> } | null = null;
-    if (instValid) {
-      dev = instantiateDevice(instId, canonType, options, depth, diagnostics, typeTok.line, typeTok.column);
-      if (!dev) {
-        diagnostics.push(
-          makeDiag(
-            typeTok.line,
-            typeTok.column,
-            rawType.length,
-            "UNKNOWN_PART_TYPE",
-            `无法创建元件类型 "${canonType}"`,
-            `Failed to create device "${canonType}"`,
-          ),
-        );
-        instValid = false;
-      } else {
-        seenIds.add(instId);
-        parts.push({ id: instId, type: canonType, line: instTok.line, column: instTok.column, typeColumn: typeTok.column });
-        devices.set(instId, dev);
-        dw = getDeviceBusWidths(dev);
-        deviceWidths.set(instId, dw);
-      }
-    }
-
-    // Parse named port connections: .port(expr)
-    const connectedPorts = new Set<string>();
-    while (ts.peek().kind !== "eof" && !(ts.peek().kind === "punct" && ts.peek().value === ")")) {
-      const dotTok = ts.peek();
-      if (!ts.matchPunct(".")) {
-        diagnostics.push(
-          makeDiag(
-            dotTok.line,
-            dotTok.column,
-            Math.max(1, dotTok.value.length),
-            "PORT_CONN_SYNTAX",
-            `端口连接必须使用具名格式 ".端口名(信号)"，例如 .a(in_a)`,
-            `Expected named port connection`,
-          ),
-        );
-        while (
-          ts.peek().kind !== "eof" &&
-          !(ts.peek().kind === "punct" && (ts.peek().value === "," || ts.peek().value === ")"))
-        ) {
+      if (ts.peek().kind === "newline") {
+        const nlIdx = ts.pos;
+        ts.skipNewlines();
+        if (ts.peek().kind === "punct" && ts.peek().value === ",") {
           ts.next();
+          ts.skipNewlines();
+          continue;
         }
-        ts.matchPunct(",");
-        continue;
-      }
-
-      const pTok = ts.next();
-      if (pTok.kind !== "ident") {
-        diagnostics.push(
-          makeDiag(pTok.line, pTok.column, Math.max(1, pTok.value.length), "PORT_CONN_SYNTAX", `点号 "." 后缺少端口名称`, `Missing port name after '.'`),
-        );
-        continue;
-      }
-      const portName = pTok.value;
-      if (!ts.matchPunct("(")) {
-        diagnostics.push(
-          makeDiag(pTok.line, pTok.endColumn, 1, "MISSING_PAREN", `端口 ".${portName}" 后缺少左括号 "("`, `Missing '(' after port name`),
-        );
-        continue;
-      }
-
-      const inWidth = dw?.inputs.get(portName);
-      const outWidth = dw?.outputs.get(portName);
-
-      if (connectedPorts.has(portName)) {
+        if (ts.peek().kind === "punct" && ts.peek().value === ";") {
+          ts.next();
+          break;
+        }
         diagnostics.push(
           makeDiag(
-            pTok.line,
-            pTok.column,
-            portName.length,
-            "DUPLICATE_PORT_CONN",
-            `实例 "${instId}" 的端口 ".${portName}" 被重复连接`,
-            `Duplicate port connection ".${portName}"`,
+            dst.line,
+            dst.endColumn,
+            1,
+            "MISSING_SEMICOLON",
+            `连线语句末尾缺少分号 ";"`,
+            `Missing ';' after wire statement`,
           ),
         );
-      }
-      connectedPorts.add(portName);
-
-      // Empty connection: .port()
-      if (ts.matchPunct(")")) {
-        if (inWidth !== undefined && dw) {
-          // 未连接的输入端保持默认低电平 0
-        }
-        if (ts.matchPunct(",")) continue;
+        ts.pos = nlIdx;
+        ts.skipNewlines();
         break;
       }
-
-      if (dw && inWidth === undefined && outWidth === undefined) {
+      if (ts.peek().kind === "eof") {
         diagnostics.push(
           makeDiag(
-            pTok.line,
-            pTok.column,
-            portName.length,
-            "UNKNOWN_PIN",
-            `元件 "${canonType}" 不存在端口 "${portName}"`,
-            `Unknown port "${portName}" on "${canonType}"`,
+            dst.line,
+            dst.endColumn,
+            1,
+            "MISSING_SEMICOLON",
+            `连线语句末尾缺少分号 ";"`,
+            `Missing ';' after wire statement`,
           ),
         );
-        while (ts.peek().kind !== "eof" && !(ts.peek().kind === "punct" && ts.peek().value === ")")) ts.next();
-        ts.matchPunct(")");
-        if (!ts.matchPunct(",")) break;
-        continue;
+        break;
       }
-
-      if (dw && inWidth !== undefined) {
-        const expr = parseExprOrLvalue(ts, "expr", scopes, diagnostics, true);
-        if (!ts.matchPunct(")")) {
-          const bad = ts.peek();
-          diagnostics.push(
-            makeDiag(
-              bad.line,
-              bad.column,
-              Math.max(1, bad.value.length),
-              "MISSING_PAREN",
-              `端口 ".${portName}(...)" 缺少右括号 ")"`,
-              `Missing ')' in port connection`,
-            ),
-          );
-          while (
-            ts.peek().kind !== "eof" &&
-            !(ts.peek().kind === "punct" && (ts.peek().value === "," || ts.peek().value === ")"))
-          ) {
-            ts.next();
-          }
-        }
-        if (expr) {
-          let srcBits = expr.bits;
-          if (expr.isZeroLiteral && inWidth > 1) {
-            srcBits = new Array<string>(inWidth).fill("0");
-          }
-          if (srcBits.length !== inWidth) {
-            diagnostics.push(
-              makeDiag(
-                pTok.line,
-                pTok.column,
-                Math.max(1, expr.endColumn - pTok.column),
-                "BUS_WIDTH_MISMATCH",
-                `端口 "${instId}.${portName}" 位宽为 ${inWidth}，但连接表达式 "${expr.raw}" 位宽为 ${srcBits.length}`,
-                `Width mismatch on port "${instId}.${portName}"`,
-              ),
-            );
-          } else {
-            for (let i = 0; i < inWidth; i++) {
-              const dstPin = inWidth === 1 ? `${instId}.${portName}` : `${instId}.${portName}[${i}]`;
-              recordRead(srcBits[i], expr.line, expr.column, expr.endColumn, expr.raw);
-              recordDriver({
-                src: srcBits[i],
-                dst: dstPin,
-                raw: `${expr.raw} -> ${dstPin}`,
-                line: pTok.line,
-                column: pTok.column,
-                endColumn: expr.endColumn,
-              });
-            }
-          }
-        }
-      } else if (dw && outWidth !== undefined) {
-        const lval = parseExprOrLvalue(ts, "lvalue", scopes, diagnostics, false);
-        if (!ts.matchPunct(")")) {
-          const bad = ts.peek();
-          diagnostics.push(
-            makeDiag(
-              bad.line,
-              bad.column,
-              Math.max(1, bad.value.length),
-              "MISSING_PAREN",
-              `端口 ".${portName}(...)" 缺少右括号 ")"`,
-              `Missing ')' in port connection`,
-            ),
-          );
-          while (
-            ts.peek().kind !== "eof" &&
-            !(ts.peek().kind === "punct" && (ts.peek().value === "," || ts.peek().value === ")"))
-          ) {
-            ts.next();
-          }
-        }
-        if (lval) {
-          if (lval.bits.length !== outWidth) {
-            diagnostics.push(
-              makeDiag(
-                pTok.line,
-                pTok.column,
-                Math.max(1, lval.endColumn - pTok.column),
-                "BUS_WIDTH_MISMATCH",
-                `输出端口 "${instId}.${portName}" 位宽为 ${outWidth}，但连接目标 "${lval.raw}" 位宽为 ${lval.bits.length}`,
-                `Width mismatch on output port "${instId}.${portName}"`,
-              ),
-            );
-          } else {
-            for (let i = 0; i < outWidth; i++) {
-              const srcPin = outWidth === 1 ? `${instId}.${portName}` : `${instId}.${portName}[${i}]`;
-              recordDriver({
-                src: srcPin,
-                dst: lval.bits[i],
-                raw: `${srcPin} -> ${lval.bits[i]}`,
-                line: pTok.line,
-                column: pTok.column,
-                endColumn: lval.endColumn,
-              });
-            }
-          }
-        }
+      const badTok = ts.peek();
+      if (badTok.kind === "op") {
+        diagnostics.push(
+          makeDiag(
+            badTok.line,
+            badTok.column,
+            badTok.value.length,
+            "BEHAVIORAL_OP_FORBIDDEN",
+            `这里不能直接使用运算符 "${badTok.value}"`,
+            `Forbidden operator "${badTok.value}"`,
+          ),
+        );
       } else {
-        // 元件类型本身无效，跳过括号内内容
-        let parenDepth = 1;
-        while (ts.peek().kind !== "eof" && parenDepth > 0) {
-          const tk = ts.next();
-          if (tk.kind === "punct" && tk.value === "(") parenDepth++;
-          else if (tk.kind === "punct" && tk.value === ")") parenDepth--;
-        }
+        diagnostics.push(
+          makeDiag(
+            badTok.line,
+            badTok.column,
+            Math.max(1, badTok.value.length),
+            "UNEXPECTED_TOKEN",
+            `连线终点后面出现多余的内容 "${badTok.value}"；多条独立连线之间必须用分号 ";" 分隔`,
+            `Unexpected token "${badTok.value}" after wire target`,
+          ),
+        );
       }
-
-      if (ts.matchPunct(",")) continue;
+      ts.syncToStmtEnd();
       break;
     }
 
-    if (!ts.matchPunct(")")) {
-      const bad = ts.peek();
-      diagnostics.push(
-        makeDiag(
-          bad.line,
-          bad.column,
-          Math.max(1, bad.value.length),
-          "MISSING_PAREN",
-          `元件实例 "${instId}" 缺少右括号 ")"`,
-          `Missing ')' after instantiation`,
-        ),
-      );
-    }
-    if (!ts.matchPunct(";")) {
-      const bad = ts.peek();
-      diagnostics.push(
-        makeDiag(
-          bad.line,
-          bad.column,
-          Math.max(1, bad.value.length),
-          "MISSING_SEMICOLON",
-          `元件实例 "${instId}" 结尾缺少分号 ";"`,
-          `Missing ';' after instantiation`,
-        ),
-      );
-      ts.syncToSemiOrEnd();
+    if (dsts.length > 0) {
+      wireStmts.push({ src, dsts, line: firstTok.line, column: firstTok.column });
     }
   }
 
-  if (!foundEndmodule) {
-    const eof = ts.peek();
-    diagnostics.push(
-      makeDiag(eof.line, Math.max(1, eof.column), 1, "MISSING_ENDMODULE", `模块 "${moduleName}" 缺少结尾关键字 "endmodule"`, `Missing endmodule`),
-    );
-  }
+  // ===== Pass 2: 校验并生成物理连线 =====
+  const wires: WireDecl[] = [];
+  const driverByDst = new Map<string, WireDecl>();
 
-  // Collapse wire chains to physical sources with cycle and undriven-wire checks
-  const resolvedCache = new Map<string, string | null>();
-  const visiting = new Set<string>();
-  const reportedUndriven = new Set<string>();
-  const reportedWireCycle = new Set<string>();
-
-  const resolveSource = (sig: string): string | null => {
-    if (!isWireBit(sig)) return sig;
-    if (resolvedCache.has(sig)) return resolvedCache.get(sig)!;
-    if (visiting.has(sig)) {
-      if (!reportedWireCycle.has(sig)) {
-        reportedWireCycle.add(sig);
-        const loc = driverByDst.get(sig) ?? wireReadLocs.get(sig);
+  const resolveSliceBits = (
+    baseName: string,
+    width: number,
+    slice: SliceSpec,
+    prefixBits: string[],
+  ): string[] | null => {
+    if (slice.lo === undefined) {
+      if (width === 1) {
         diagnostics.push(
           makeDiag(
-            loc?.line ?? 1,
-            loc?.column ?? 1,
-            Math.max(1, (loc?.endColumn ?? 2) - (loc?.column ?? 1)),
-            "COMBINATIONAL_CYCLE",
-            `线网 "${sig}" 存在循环驱动环路`,
-            `Wire cycle involving "${sig}"`,
+            slice.line,
+            slice.column,
+            slice.endColumn - slice.column,
+            "INVALID_INDEX",
+            `信号 "${baseName}" 只有 1 位，不用加下标 [${slice.hi}]，直接写 ${baseName}`,
+            `Index on 1-bit signal "${baseName}"`,
           ),
         );
+        return null;
       }
-      resolvedCache.set(sig, null);
-      return null;
-    }
-    const drv = driverByDst.get(sig);
-    if (!drv) {
-      if (!reportedUndriven.has(sig)) {
-        reportedUndriven.add(sig);
-        const loc = wireReadLocs.get(sig);
+      if (slice.hi < 0 || slice.hi >= width) {
         diagnostics.push(
           makeDiag(
-            loc?.line ?? 1,
-            loc?.column ?? 1,
-            Math.max(1, (loc?.endColumn ?? 2) - (loc?.column ?? 1)),
-            "UNDRIVEN_WIRE",
-            `线网 "${sig}" 被使用，但没有任何驱动源连接给它`,
-            `Undriven wire "${sig}"`,
+            slice.line,
+            slice.column,
+            slice.endColumn - slice.column,
+            "INVALID_INDEX",
+            `总线 "${baseName}" 共 ${width} 位（有效下标 0~${width - 1}），下标 [${slice.hi}] 越界了`,
+            `Index out of bounds ${baseName}[${slice.hi}]`,
           ),
         );
+        return null;
       }
-      resolvedCache.set(sig, null);
+      return [prefixBits[slice.hi]];
+    }
+    if (width === 1) {
+      diagnostics.push(
+        makeDiag(
+          slice.line,
+          slice.column,
+          slice.endColumn - slice.column,
+          "INVALID_INDEX",
+          `信号 "${baseName}" 只有 1 位，不能切片 [${slice.hi}:${slice.lo}]`,
+          `Slice on 1-bit signal "${baseName}"`,
+        ),
+      );
       return null;
     }
-    visiting.add(sig);
-    const resolved = resolveSource(drv.src);
-    visiting.delete(sig);
-    resolvedCache.set(sig, resolved);
-    return resolved;
+    if (slice.hi < slice.lo) {
+      diagnostics.push(
+        makeDiag(
+          slice.line,
+          slice.column,
+          slice.endColumn - slice.column,
+          "INVALID_INDEX",
+          `切片顺序反了：请把高位写在左边，例如写成 ${baseName}[${slice.lo}:${slice.hi}]`,
+          `Ascending slice ${baseName}[${slice.hi}:${slice.lo}]`,
+        ),
+      );
+      return null;
+    }
+    if (slice.lo < 0 || slice.hi >= width) {
+      diagnostics.push(
+        makeDiag(
+          slice.line,
+          slice.column,
+          slice.endColumn - slice.column,
+          "INVALID_INDEX",
+          `总线 "${baseName}" 共 ${width} 位（有效下标 0~${width - 1}），切片 [${slice.hi}:${slice.lo}] 越界了`,
+          `Invalid slice ${baseName}[${slice.hi}:${slice.lo}]`,
+        ),
+      );
+      return null;
+    }
+    const out: string[] = [];
+    for (let i = slice.lo; i <= slice.hi; i++) out.push(prefixBits[i]);
+    return out;
   };
 
-  // Build final flattened physical wires (module outputs and device inputs only)
-  const wires: WireDecl[] = [];
-  for (const drv of rawDrivers) {
-    if (isWireBit(drv.dst)) continue;
-    const physSrc = resolveSource(drv.src);
-    if (physSrc === null) continue;
-    wires.push({
-      startRaw: drv.src,
-      endRaw: drv.dst,
-      start: physSrc,
-      end: drv.dst,
-      line: drv.line,
-      column: drv.column,
-      endColumn: drv.endColumn,
-    });
+  interface EvalBits {
+    bits: string[];
+    raw: string;
+    line: number;
+    column: number;
+    endColumn: number;
   }
 
-  // Also check any wire read that wasn't part of a physical target chain
-  for (const [wireBit] of wireReadLocs.entries()) {
-    resolveSource(wireBit);
+  const evalSrc = (expr: SrcExpr, targetWidth?: number, reportErrors = true): EvalBits | null => {
+    switch (expr.kind) {
+      case "number": {
+        const info = parseNumberLiteral(expr.raw, expr.line, expr.column, diagnostics, reportErrors);
+        if (!info) return null;
+        if (targetWidth !== undefined && targetWidth >= 1) {
+          if (info.value === 0n) {
+            return {
+              bits: new Array<string>(targetWidth).fill("0"),
+              raw: expr.raw,
+              line: expr.line,
+              column: expr.column,
+              endColumn: expr.endColumn,
+            };
+          }
+          const maxVal = (1n << BigInt(targetWidth)) - 1n;
+          if (info.value > maxVal) {
+            if (reportErrors) {
+              diagnostics.push(
+                makeDiag(
+                  expr.line,
+                  expr.column,
+                  expr.raw.length,
+                  "BUS_WIDTH_MISMATCH",
+                  `数字 "${expr.raw}" 超出了 ${targetWidth} 位能表示的最大值（${maxVal.toString()}）`,
+                  `Literal "${expr.raw}" overflows ${targetWidth} bits`,
+                ),
+              );
+            }
+            return null;
+          }
+          return {
+            bits: bigintToLsbBits(info.value, targetWidth),
+            raw: expr.raw,
+            line: expr.line,
+            column: expr.column,
+            endColumn: expr.endColumn,
+          };
+        }
+        return {
+          bits: bigintToLsbBits(info.value, info.naturalWidth),
+          raw: expr.raw,
+          line: expr.line,
+          column: expr.column,
+          endColumn: expr.endColumn,
+        };
+      }
+
+      case "signal": {
+        if (expr.pin !== undefined) {
+          const dw = deviceWidths.get(expr.name);
+          if (!dw) {
+            if (reportErrors) {
+              diagnostics.push(
+                makeDiag(
+                  expr.line,
+                  expr.column,
+                  expr.name.length,
+                  "UNKNOWN_PART_TYPE",
+                  `找不到芯片 "${expr.name}"，请先声明它（例如 "NAND ${expr.name};"）`,
+                  `Unknown instance "${expr.name}"`,
+                ),
+              );
+            }
+            return null;
+          }
+          const outW = dw.outputs.get(expr.pin);
+          const inW = dw.inputs.get(expr.pin);
+          if (outW === undefined) {
+            if (inW !== undefined) {
+              if (reportErrors) {
+                diagnostics.push(
+                  makeDiag(
+                    expr.pinLine ?? expr.line,
+                    expr.pinColumn ?? expr.column,
+                    expr.pin.length,
+                    "WRONG_PIN_DIRECTION",
+                    `"${expr.name}.${expr.pin}" 是输入脚，只能放在 "->" 右边，不能从它往外拉线`,
+                    `Cannot read input pin "${expr.name}.${expr.pin}"`,
+                  ),
+                );
+              }
+            } else if (reportErrors) {
+              const avail = Array.from(dw.outputs.keys()).join(", ");
+              diagnostics.push(
+                makeDiag(
+                  expr.pinLine ?? expr.line,
+                  expr.pinColumn ?? expr.column,
+                  expr.pin.length,
+                  "UNKNOWN_PIN",
+                  `芯片 "${expr.name}" 没有叫 "${expr.pin}" 的输出脚（可用：${avail}）`,
+                  `Unknown output pin "${expr.name}.${expr.pin}"`,
+                ),
+              );
+            }
+            return null;
+          }
+          const fullBits =
+            outW === 1
+              ? [`${expr.name}.${expr.pin}`]
+              : Array.from({ length: outW }, (_, i) => `${expr.name}.${expr.pin}[${i}]`);
+          if (expr.slice) {
+            if (!reportErrors) return null;
+            const sliced = resolveSliceBits(`${expr.name}.${expr.pin}`, outW, expr.slice, fullBits);
+            if (!sliced) return null;
+            const rawSlice = expr.slice.lo === undefined ? `[${expr.slice.hi}]` : `[${expr.slice.hi}:${expr.slice.lo}]`;
+            return { bits: sliced, raw: `${expr.name}.${expr.pin}${rawSlice}`, line: expr.line, column: expr.column, endColumn: expr.endColumn };
+          }
+          return { bits: fullBits, raw: `${expr.name}.${expr.pin}`, line: expr.line, column: expr.column, endColumn: expr.endColumn };
+        }
+
+        // Plain port name
+        if (inputWidths.has(expr.name)) {
+          const w = inputWidths.get(expr.name)!;
+          const fullBits = expandBusSignal(expr.name, w);
+          if (expr.slice) {
+            if (!reportErrors) return null;
+            const sliced = resolveSliceBits(expr.name, w, expr.slice, fullBits);
+            if (!sliced) return null;
+            const rawSlice = expr.slice.lo === undefined ? `[${expr.slice.hi}]` : `[${expr.slice.hi}:${expr.slice.lo}]`;
+            return { bits: sliced, raw: `${expr.name}${rawSlice}`, line: expr.line, column: expr.column, endColumn: expr.endColumn };
+          }
+          return { bits: fullBits, raw: expr.name, line: expr.line, column: expr.column, endColumn: expr.endColumn };
+        }
+        if (outputWidths.has(expr.name)) {
+          if (reportErrors) {
+            diagnostics.push(
+              makeDiag(
+                expr.line,
+                expr.column,
+                expr.name.length,
+                "WRONG_PIN_DIRECTION",
+                `"${expr.name}" 是本关的输出端口，只能放在 "->" 右边；要复用芯片算出的值，请直接从那个芯片的输出脚（如 f.q）拉线`,
+                `Cannot read output port "${expr.name}"`,
+              ),
+            );
+          }
+          return null;
+        }
+        if (deviceWidths.has(expr.name)) {
+          if (reportErrors) {
+            const firstOut = Array.from(deviceWidths.get(expr.name)!.outputs.keys())[0] ?? "y";
+            diagnostics.push(
+              makeDiag(
+                expr.line,
+                expr.column,
+                expr.name.length,
+                "MISSING_PIN",
+                `请写明要从芯片 "${expr.name}" 的哪个输出脚拉线，例如 "${expr.name}.${firstOut}"`,
+                `Missing output pin on device "${expr.name}"`,
+              ),
+            );
+          }
+          return null;
+        }
+        if (reportErrors) {
+          diagnostics.push(
+            makeDiag(
+              expr.line,
+              expr.column,
+              expr.name.length,
+              "UNKNOWN_PIN",
+              `找不到输入信号或芯片 "${expr.name}"，请检查拼写`,
+              `Unknown signal "${expr.name}"`,
+            ),
+          );
+        }
+        return null;
+      }
+
+      case "concat": {
+        const partsBits: EvalBits[] = [];
+        for (const item of expr.items) {
+          const ev = evalSrc(item, undefined, reportErrors);
+          if (!ev) return null;
+          partsBits.push(ev);
+        }
+        const bits: string[] = [];
+        for (let i = partsBits.length - 1; i >= 0; i--) {
+          bits.push(...partsBits[i].bits);
+        }
+        return {
+          bits,
+          raw: `[${partsBits.map((p) => p.raw).join(", ")}]`,
+          line: expr.line,
+          column: expr.column,
+          endColumn: expr.endColumn,
+        };
+      }
+
+      case "builtin": {
+        if (expr.name === "repeat") {
+          if (expr.args.length !== 2) {
+            if (reportErrors) {
+              diagnostics.push(
+                makeDiag(expr.line, expr.column, expr.name.length, "ARG_COUNT_MISMATCH", `repeat 用法是 repeat(信号, 次数)，例如 repeat(a[7], 8)`, `Invalid repeat() args`),
+              );
+            }
+            return null;
+          }
+          const base = evalSrc(expr.args[0], undefined, reportErrors);
+          if (!base) return null;
+          if (expr.args[1].kind !== "number") {
+            if (reportErrors) {
+              diagnostics.push(
+                makeDiag(expr.args[1].line, expr.args[1].column, Math.max(1, expr.args[1].endColumn - expr.args[1].column), "INVALID_REPLICATION", `repeat 的第 2 个参数（次数）必须是正整数`, `repeat count must be integer`),
+              );
+            }
+            return null;
+          }
+          const cnt = parseNumberLiteral(expr.args[1].raw, expr.args[1].line, expr.args[1].column, diagnostics, reportErrors);
+          if (!cnt || cnt.value < 1n || cnt.value > 256n) {
+            if (reportErrors) {
+              diagnostics.push(
+                makeDiag(expr.args[1].line, expr.args[1].column, expr.args[1].raw.length, "INVALID_REPLICATION", `repeat 次数必须在 1~256 之间`, `Invalid repeat count`),
+              );
+            }
+            return null;
+          }
+          const count = Number(cnt.value);
+          if (base.bits.length * count > 256) {
+            if (reportErrors) {
+              diagnostics.push(
+                makeDiag(expr.line, expr.column, expr.endColumn - expr.column, "INVALID_BUS_WIDTH", `repeat 结果超过 256 位上限`, `repeat too wide`),
+              );
+            }
+            return null;
+          }
+          const bits: string[] = [];
+          for (let r = 0; r < count; r++) bits.push(...base.bits);
+          return { bits, raw: `repeat(${base.raw}, ${count})`, line: expr.line, column: expr.column, endColumn: expr.endColumn };
+        }
+
+        // sext(src, width)
+        if (expr.args.length !== 2) {
+          if (reportErrors) {
+            diagnostics.push(
+              makeDiag(expr.line, expr.column, expr.name.length, "ARG_COUNT_MISMATCH", `sext 用法是 sext(信号, 目标位宽)，例如 sext(inst[7:0], 16)`, `Invalid sext() args`),
+            );
+          }
+          return null;
+        }
+        const base = evalSrc(expr.args[0], undefined, reportErrors);
+        if (!base) return null;
+        if (expr.args[1].kind !== "number") {
+          if (reportErrors) {
+            diagnostics.push(
+              makeDiag(expr.args[1].line, expr.args[1].column, Math.max(1, expr.args[1].endColumn - expr.args[1].column), "INVALID_BUS_WIDTH", `sext 的第 2 个参数（目标位宽）必须是正整数`, `sext width must be integer`),
+            );
+          }
+          return null;
+        }
+        const wInfo = parseNumberLiteral(expr.args[1].raw, expr.args[1].line, expr.args[1].column, diagnostics, reportErrors);
+        if (!wInfo || wInfo.value < 1n || wInfo.value > 256n) {
+          if (reportErrors) {
+            diagnostics.push(
+              makeDiag(expr.args[1].line, expr.args[1].column, expr.args[1].raw.length, "INVALID_BUS_WIDTH", `sext 目标位宽必须在 1~256 之间`, `Invalid sext width`),
+            );
+          }
+          return null;
+        }
+        const newW = Number(wInfo.value);
+        if (newW < base.bits.length) {
+          if (reportErrors) {
+            diagnostics.push(
+              makeDiag(expr.line, expr.column, expr.endColumn - expr.column, "BUS_WIDTH_MISMATCH", `sext 目标位宽 ${newW} 不能小于原信号位宽 ${base.bits.length}`, `sext target width smaller than source`),
+            );
+          }
+          return null;
+        }
+        const signBit = base.bits[base.bits.length - 1];
+        const bits = [...base.bits];
+        while (bits.length < newW) bits.push(signBit);
+        return { bits, raw: `sext(${base.raw}, ${newW})`, line: expr.line, column: expr.column, endColumn: expr.endColumn };
+      }
+    }
+  };
+
+  const resolveDst = (dst: DstTarget): { bits: string[]; raw: string } | null => {
+    if (dst.pin !== undefined) {
+      const dw = deviceWidths.get(dst.name);
+      if (!dw) {
+        diagnostics.push(
+          makeDiag(
+            dst.line,
+            dst.column,
+            dst.name.length,
+            "UNKNOWN_PART_TYPE",
+            `找不到芯片 "${dst.name}"，请先声明它（例如 "NAND ${dst.name};"）`,
+            `Unknown instance "${dst.name}"`,
+          ),
+        );
+        return null;
+      }
+      const inW = dw.inputs.get(dst.pin);
+      const outW = dw.outputs.get(dst.pin);
+      if (inW === undefined) {
+        if (outW !== undefined) {
+          diagnostics.push(
+            makeDiag(
+              dst.pinLine ?? dst.line,
+              dst.pinColumn ?? dst.column,
+              dst.pin.length,
+              "WRONG_PIN_DIRECTION",
+              `"${dst.name}.${dst.pin}" 是输出脚，只能放在 "->" 左边，不能往它里面连线`,
+              `Cannot drive output pin "${dst.name}.${dst.pin}"`,
+            ),
+          );
+        } else {
+          const avail = Array.from(dw.inputs.keys()).join(", ");
+          diagnostics.push(
+            makeDiag(
+              dst.pinLine ?? dst.line,
+              dst.pinColumn ?? dst.column,
+              dst.pin.length,
+              "UNKNOWN_PIN",
+              `芯片 "${dst.name}" 没有叫 "${dst.pin}" 的输入脚（可用：${avail}）`,
+              `Unknown input pin "${dst.name}.${dst.pin}"`,
+            ),
+          );
+        }
+        return null;
+      }
+      const fullBits =
+        inW === 1
+          ? [`${dst.name}.${dst.pin}`]
+          : Array.from({ length: inW }, (_, i) => `${dst.name}.${dst.pin}[${i}]`);
+      if (dst.slice) {
+        const sliced = resolveSliceBits(`${dst.name}.${dst.pin}`, inW, dst.slice, fullBits);
+        if (!sliced) return null;
+        const rawSlice = dst.slice.lo === undefined ? `[${dst.slice.hi}]` : `[${dst.slice.hi}:${dst.slice.lo}]`;
+        return { bits: sliced, raw: `${dst.name}.${dst.pin}${rawSlice}` };
+      }
+      return { bits: fullBits, raw: `${dst.name}.${dst.pin}` };
+    }
+
+    // Plain output port
+    if (outputWidths.has(dst.name)) {
+      const w = outputWidths.get(dst.name)!;
+      const fullBits = expandBusSignal(dst.name, w);
+      if (dst.slice) {
+        const sliced = resolveSliceBits(dst.name, w, dst.slice, fullBits);
+        if (!sliced) return null;
+        const rawSlice = dst.slice.lo === undefined ? `[${dst.slice.hi}]` : `[${dst.slice.hi}:${dst.slice.lo}]`;
+        return { bits: sliced, raw: `${dst.name}${rawSlice}` };
+      }
+      return { bits: fullBits, raw: dst.name };
+    }
+    if (inputWidths.has(dst.name)) {
+      diagnostics.push(
+        makeDiag(
+          dst.line,
+          dst.column,
+          dst.name.length,
+          "WRONG_PIN_DIRECTION",
+          `输入端口 "${dst.name}" 是只读的，不能放在 "->" 右边`,
+          `Cannot drive input port "${dst.name}"`,
+        ),
+      );
+      return null;
+    }
+    if (deviceWidths.has(dst.name)) {
+      const firstIn = Array.from(deviceWidths.get(dst.name)!.inputs.keys())[0] ?? "a";
+      diagnostics.push(
+        makeDiag(
+          dst.line,
+          dst.column,
+          dst.name.length,
+          "MISSING_PIN",
+          `请写明要连到芯片 "${dst.name}" 的哪个输入脚，例如 "${dst.name}.${firstIn}"`,
+          `Missing input pin on device "${dst.name}"`,
+        ),
+      );
+      return null;
+    }
+    diagnostics.push(
+      makeDiag(
+        dst.line,
+        dst.column,
+        dst.name.length,
+        "UNKNOWN_PIN",
+        `找不到输出端口或芯片 "${dst.name}"，请检查拼写`,
+        `Unknown target "${dst.name}"`,
+      ),
+    );
+    return null;
+  };
+
+  for (const stmt of wireStmts) {
+    for (const dst of stmt.dsts) {
+      const dstRes = resolveDst(dst);
+      if (!dstRes) continue;
+      const srcRes = evalSrc(stmt.src, dstRes.bits.length, true);
+      if (!srcRes) continue;
+      if (srcRes.bits.length !== dstRes.bits.length) {
+        diagnostics.push(
+          makeDiag(
+            stmt.line,
+            stmt.column,
+            Math.max(1, dst.endColumn - stmt.column),
+            "BUS_WIDTH_MISMATCH",
+            `位宽不匹配：左边 "${srcRes.raw}" 是 ${srcRes.bits.length} 位，右边 "${dstRes.raw}" 是 ${dstRes.bits.length} 位`,
+            `Width mismatch (${srcRes.bits.length} vs ${dstRes.bits.length})`,
+          ),
+        );
+        continue;
+      }
+      for (let i = 0; i < dstRes.bits.length; i++) {
+        const dPin = dstRes.bits[i];
+        const prev = driverByDst.get(dPin);
+        if (prev) {
+          diagnostics.push(
+            makeDiag(
+              dst.line,
+              dst.column,
+              Math.max(1, dst.endColumn - dst.column),
+              "MULTI_DRIVER",
+              `"${dPin}" 被连了两次线（第 ${prev.line} 行已经连过了）`,
+              `Multiple drivers on "${dPin}"`,
+            ),
+          );
+          continue;
+        }
+        const wire: WireDecl = {
+          startRaw: srcRes.raw,
+          endRaw: dstRes.raw,
+          start: srcRes.bits[i],
+          end: dPin,
+          line: stmt.line,
+          column: stmt.column,
+          endColumn: dst.endColumn,
+        };
+        driverByDst.set(dPin, wire);
+        wires.push(wire);
+      }
+    }
   }
 
-  // Topological sort & combinational cycle detection
+  // ===== Empty design & undriven outputs =====
+  if (!diagnostics.some((d) => d.severity === "error")) {
+    if (parts.length === 0 && wireStmts.length === 0 && outputDecls.length > 0) {
+      diagnostics.push(
+        makeDiag(1, 1, 1, "EMPTY_DESIGN", `还没有声明芯片或连线，请先写例如 "NAND n1;" 和 "in1 -> n1.in1;"`, "Empty design"),
+      );
+    } else {
+      for (const outDecl of outputDecls) {
+        const pins = expandBusSignal(outDecl.name, outDecl.width);
+        const missing = pins.filter((p) => !driverByDst.has(p));
+        if (missing.length > 0) {
+          const hint =
+            outDecl.width === 1
+              ? `输出 "${outDecl.name}" 还没有连线，请用 "... -> ${outDecl.name};" 连上`
+              : missing.length === outDecl.width
+                ? `输出总线 "${outDecl.name}[${outDecl.width - 1}:0]" 还没有连线`
+                : `输出总线 "${outDecl.name}" 还有部分位没有连线（例如 ${missing.slice(0, 4).join(", ")}${missing.length > 4 ? " ..." : ""}）`;
+          diagnostics.push(
+            makeDiag(1, 1, 1, "UNDRIVEN_OUTPUT", hint, `Undriven output "${outDecl.name}"`),
+          );
+        }
+      }
+    }
+  }
+
+  // ===== Topological sort & combinational cycle detection =====
   const inDegree = new Map<string, number>();
   const depsOut = new Map<string, Set<string>>();
   for (const id of devices.keys()) {
@@ -1951,10 +2015,10 @@ export function compileDesign(source: string, options: VerifyOptions = {}): Comp
     diagnostics.push(
       makeDiag(
         firstNode?.line ?? 1,
-        1,
-        Math.max(1, firstNode?.type.length ?? 4),
+        firstNode?.column ?? 1,
+        Math.max(1, firstNode?.id.length ?? 4),
         "COMBINATIONAL_CYCLE",
-        `电路存在非法组合环路（涉及元件：${cycleNodes.slice(0, 6).join(", ")}），组合逻辑之间不能形成循环依赖`,
+        `电路里出现了非法循环反馈（涉及芯片：${cycleNodes.slice(0, 4).join("、")}）。普通逻辑门不能首尾相接成环，只有 DFF / REG 等带记忆的芯片才能反馈`,
         "Design contains illegal combinational cycles",
       ),
     );
@@ -1982,7 +2046,7 @@ export function compileDesign(source: string, options: VerifyOptions = {}): Comp
       outputs: outputPins,
       inputDecls,
       outputDecls,
-      wireDecls,
+      wireDecls: [],
       parts,
       wires,
       deviceOrder,
@@ -2001,7 +2065,7 @@ export function compileDesign(source: string, options: VerifyOptions = {}): Comp
 }
 
 /**
- * 仅解析结构级 Verilog 设计并返回包含中文行号诊断的 ParsedDesign。
+ * 仅解析连线设计并返回包含中文行号诊断的 ParsedDesign。
  */
 export function parseDesign(source: string, options: VerifyOptions = {}): ParsedDesign {
   return compileDesign(source, options).parsed;
@@ -2026,22 +2090,12 @@ export function getDevicePinSpec(
   const dev = createBuiltinDevice("tmp", upper);
   const nands = computeNandCounts(options.completedKeys ?? [], options.userBestNands ?? {});
 
-  const toDecls = (map: Map<string, unknown>): SignalDecl[] => {
-    const widths = new Map<string, number>();
-    for (const key of map.keys()) {
-      const m = /^([a-zA-Z_][a-zA-Z0-9_]*)\[([0-9]+)\]$/.exec(key);
-      if (m) widths.set(m[1], Math.max(widths.get(m[1]) ?? 0, parseInt(m[2], 10) + 1));
-      else widths.set(key, 1);
-    }
-    return Array.from(widths.entries()).map(([name, width]) => ({ name, width, line: 1, column: 1 }));
-  };
-
   if (dev) {
     return {
       type: upper,
       titleZh: mission?.titleZh ?? upper,
-      inputs: toDecls(dev.inputs),
-      outputs: toDecls(dev.outputs),
+      inputs: deviceMapToDecls(dev.inputs),
+      outputs: deviceMapToDecls(dev.outputs),
       nandCount: nands[upper] ?? mission?.referenceNand ?? 0,
       isSequential: dev.isSequential(),
       kind: mission?.kind ?? "primitive",
@@ -2055,7 +2109,7 @@ export function getDevicePinSpec(
       titleZh: mission.titleZh,
       inputs: parsedIface.inputs,
       outputs: parsedIface.outputs,
-      nandCount: nands[upper] ?? mission.referenceNand ?? 0,
+      nandCount: nands[upper] ?? mission?.referenceNand ?? 0,
       isSequential: false,
       kind: mission.kind,
     };

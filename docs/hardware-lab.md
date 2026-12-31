@@ -4,11 +4,11 @@ ETLOJ 原创内置的数字电路仿真与计算机组成原理实训平台，�
 
 ## 核心特色
 
-- **0-based 结构级 Verilog (ET-HDL) 子集**：采用行业标准的 `module / input / output / wire / assign / .pin(expr) / endmodule` 语法，总线统一使用 `[高位:0]` 降序表示；禁止行为级运算符（`~ & | ^ + -` 等）和 `reg/always`，确保所有电路均基于底层 `NAND` / `DFF` 逐级搭建。
+- **C++ 风格极简连线语法 (ET-HDL v5)**：只需两种语句——声明元件（`NAND n1, n2;`）和拉导线（`in1 -> n1.in1; in2 -> n1.in2;` / `in -> n1.in1, n1.in2;`），**每条语句末尾必须加分号 `;`**（与 C++ 一致），通用引脚统一为 `in / in1 / in2 / out / out1 / out2 / load`，支持 `[in1, in2]` 拼接、`sext(x, 16)`、`repeat(x, 8)` 和 `0/1/0b/0x` 常量；禁用 `=`、行为级运算符（`~ & | ^ + -` 等）和 `if/for/while`。
 - **原创 ET-16 单周期 RISC 处理器架构**：涵盖 1 位 → 8 位 → 16 位总线阵列、3-bit 8 功能 `ALU8`/`ALU16`、4×16 位双读单写通用寄存器堆 `REGFILE4`、以及包含 R-型运算、`LDI`/`LD`/`ST`/`JMP`/`JZ`/`JN`/`NOP` 的 16 位处理器 `CPU_ET16`。
 - **100% 程序化测试生成**：纯 TypeScript 确定性生成全部 23 项实验的穷举/边界/汇编程序激励向量。
 - **自动 SVG 芯片引脚框图**：前端根据模块接口实时渲染矢量 SVG 引脚框图，并支持浅/暗色主题自适应。
-- **双重验证模式**：未登录时通过 Web Worker + `localStorage`（`etloj_hardware_lab_v2`）即时验证与草稿保存；登录后自动同步并由 NestJS 服务端权威重验。
+- **双重验证模式**：未登录时通过 Web Worker + `localStorage`（`etloj_hardware_lab_v5`）即时验证与草稿保存；登录后自动同步并由 NestJS 服务端权威重验。
 
 ## 课程路线（46 项目录）
 
@@ -32,9 +32,9 @@ hardware-core/
 │   ├── diagnostics.ts    # 中文诊断信息与行号定位
 │   ├── devices.ts        # 0-based 逻辑/算术/时序器件与 CustomDevice
 │   ├── progression.ts    # 依赖解锁图与精确等效 NAND 门数计算
-│   ├── parser.ts         # 结构级 Verilog (ET-HDL) 词法与语法解析器
+│   ├── parser.ts         # C++ 风格极简连线语法词法/语法解析器
 │   ├── simulator.ts      # 仿真执行与权威验证入口 verifyDesign
-│   ├── autocomplete.ts   # 纯函数 ET-HDL 代码补全引擎
+│   ├── autocomplete.ts   # 纯函数连线语法代码补全引擎
 │   ├── index.ts          # 统一导出
 │   └── content/
 │       ├── missions.ts   # 原创课程定义（46 项）
@@ -56,8 +56,8 @@ hardware-core/
   - `SpecContent.tsx` / `SpecPanel.tsx`：结构化规格说明与真值表渲染。
   - `HdlEditor.tsx`：Monaco 编辑器封装、中文诊断波浪线与 `Ctrl+Enter` 运行。
   - `VerifyPanel.tsx`：诊断跳转、等效门数统计与测试表。
-  - `ReferencePanels.tsx`：手册浏览器与已解锁元件库（0-based 引脚徽章与 Verilog 实例化片段复制）。
-  - `storage.ts`：`etloj_hardware_lab_v2` 本地草稿存储。
+  - `ReferencePanels.tsx`：手册浏览器与已解锁元件库（0-based 引脚徽章与元件声明片段复制）。
+  - `storage.ts`：`etloj_hardware_lab_v5` 本地草稿存储。
 
 ### 3. 后端模块：`server/src/hardware/`
 

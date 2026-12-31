@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   InputNumber,
@@ -12,7 +12,7 @@ import {
 } from "@arco-design/web-react";
 import { IconPlayArrow, IconRefresh, IconSettings, IconUpload } from "@arco-design/web-react/icon";
 import Editor from "@monaco-editor/react";
-import { getDevicePinSpec, type Diagnostic, type ProgressionSnapshot, type SignalDecl } from "hardware-core";
+import { getDevicePinSpec, parseModuleHeader, type Diagnostic, type ProgressionSnapshot, type SignalDecl } from "hardware-core";
 import {
   ET_HDL_LANGUAGE_ID,
   HDL_DARK_THEME_ID,
@@ -69,6 +69,7 @@ function loadInitialCodeCompletion(): boolean {
 
 interface HdlEditorProps {
   missionKey: string;
+  missionIface?: string;
   code: string;
   onChange: (value: string) => void;
   diagnostics: Diagnostic[];
@@ -86,6 +87,7 @@ interface HdlEditorProps {
 
 export default function HdlEditor({
   missionKey,
+  missionIface,
   code,
   onChange,
   diagnostics,
@@ -201,11 +203,17 @@ export default function HdlEditor({
         if (spec) devicePins[t] = { inputs: spec.inputs, outputs: spec.outputs };
       }
       return {
+        missionIface,
         unlockedDeviceTypes: snap.unlockedDeviceTypes,
         devicePins,
       };
     });
-  }, [progression]);
+  }, [progression, missionIface]);
+
+  const parsedIface = useMemo(
+    () => (missionIface ? parseModuleHeader(missionIface) : null),
+    [missionIface],
+  );
 
   useEffect(() => {
     const monaco = monacoRef.current;
@@ -298,7 +306,7 @@ export default function HdlEditor({
       >
         <Space size={8}>
           <Tag size="small" color="gray" style={{ fontFamily: "monospace" }}>
-            {missionKey}.v
+            {missionKey}
           </Tag>
           {saveLabel && (
             <span style={{ fontSize: 11.5, color: "var(--color-text-3)" }}>
@@ -438,6 +446,32 @@ export default function HdlEditor({
         </Space>
       </div>
 
+      {/* Compact I/O quick-reference strip */}
+      {parsedIface && (parsedIface.inputs.length > 0 || parsedIface.outputs.length > 0) && (
+        <div className="hw-editor-io-bar">
+          {parsedIface.inputs.length > 0 && (
+            <span className="hw-editor-io-group">
+              <span className="hw-editor-io-label">输入</span>
+              {parsedIface.inputs.map((s) => (
+                <span key={`in-${s.name}`} className={`hw-pin-chip is-in${s.width > 1 ? " is-bus" : ""}`}>
+                  {s.width > 1 ? `${s.name}[${s.width - 1}:0]` : s.name}
+                </span>
+              ))}
+            </span>
+          )}
+          {parsedIface.outputs.length > 0 && (
+            <span className="hw-editor-io-group">
+              <span className="hw-editor-io-label">输出</span>
+              {parsedIface.outputs.map((s) => (
+                <span key={`out-${s.name}`} className={`hw-pin-chip is-out${s.width > 1 ? " is-bus" : ""}`}>
+                  {s.width > 1 ? `${s.name}[${s.width - 1}:0]` : s.name}
+                </span>
+              ))}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Monaco Editor */}
       <div style={{ flex: 1, minHeight: 0 }}>
         <Editor
@@ -463,6 +497,7 @@ export default function HdlEditor({
               ? { other: true, comments: false, strings: false }
               : false,
             wordBasedSuggestions: "off",
+            "semanticHighlighting.enabled": true,
           }}
         />
       </div>

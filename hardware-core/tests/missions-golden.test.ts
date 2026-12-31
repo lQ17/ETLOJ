@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   computeNandCounts,
   computeProgression,
-  DEFAULT_CTRL_UNIT_CODE,
   DOCS,
   MISSIONS,
   TEST_SUITES,
@@ -10,400 +9,293 @@ import {
 } from "../src/index.js";
 
 const SOLUTIONS: Record<string, string> = {
-  LAB0_START: `module LAB0_START (
-  input a,
-  input b,
-  output y
-);
-  NAND u0 (.a(a), .b(b), .y(y));
-endmodule`,
+  LAB0_START: `NAND n1;
+in1 -> n1.in1; in2 -> n1.in2;
+n1.out -> out1;
+[in1, in2] -> out2;`,
 
-  NOT: `module NOT (
-  input a,
-  output y
-);
-  NAND u0 (.a(a), .b(a), .y(y));
-endmodule`,
+  NOT: `NAND n1;
+in -> n1.in1, n1.in2;
+n1.out -> out;`,
 
-  AND: `module AND (
-  input a,
-  input b,
-  output y
-);
-  wire t;
-  NAND u0 (.a(a), .b(b), .y(t));
-  NOT  u1 (.a(t), .y(y));
-endmodule`,
+  AND: `NAND n1;
+NOT inv;
+in1 -> n1.in1; in2 -> n1.in2;
+n1.out -> inv.in;
+inv.out -> out;`,
 
-  OR: `module OR (
-  input a,
-  input b,
-  output y
-);
-  wire na, nb;
-  NOT  u0 (.a(a), .y(na));
-  NOT  u1 (.a(b), .y(nb));
-  NAND u2 (.a(na), .b(nb), .y(y));
-endmodule`,
+  OR: `NOT i1, i2;
+NAND n1;
+in1 -> i1.in; in2 -> i2.in;
+i1.out -> n1.in1; i2.out -> n1.in2;
+n1.out -> out;`,
 
-  XOR: `module XOR (
-  input a,
-  input b,
-  output y
-);
-  wire t0, t1, t2;
-  NAND u0 (.a(a), .b(b), .y(t0));
-  NAND u1 (.a(a), .b(t0), .y(t1));
-  NAND u2 (.a(t0), .b(b), .y(t2));
-  NAND u3 (.a(t1), .b(t2), .y(y));
-endmodule`,
+  XOR: `NAND n0, n1, n2, n3;
+in1 -> n0.in1, n1.in1;
+in2 -> n0.in2, n2.in2;
+n0.out -> n1.in2, n2.in1;
+n1.out -> n3.in1;
+n2.out -> n3.in2;
+n3.out -> out;`,
 
-  NOT8: `module NOT8 (
-  input [7:0] a,
-  output [7:0] y
-);
-  NOT u0 (.a(a[0]), .y(y[0]));
-  NOT u1 (.a(a[1]), .y(y[1]));
-  NOT u2 (.a(a[2]), .y(y[2]));
-  NOT u3 (.a(a[3]), .y(y[3]));
-  NOT u4 (.a(a[4]), .y(y[4]));
-  NOT u5 (.a(a[5]), .y(y[5]));
-  NOT u6 (.a(a[6]), .y(y[6]));
-  NOT u7 (.a(a[7]), .y(y[7]));
-endmodule`,
+  NOT8: `NOT u0, u1, u2, u3, u4, u5, u6, u7;
+in[0] -> u0.in; u0.out -> out[0];
+in[1] -> u1.in; u1.out -> out[1];
+in[2] -> u2.in; u2.out -> out[2];
+in[3] -> u3.in; u3.out -> out[3];
+in[4] -> u4.in; u4.out -> out[4];
+in[5] -> u5.in; u5.out -> out[5];
+in[6] -> u6.in; u6.out -> out[6];
+in[7] -> u7.in; u7.out -> out[7];`,
 
-  AND8: `module AND8 (
-  input [7:0] a,
-  input [7:0] b,
-  output [7:0] y
-);
-  AND u0 (.a(a[0]), .b(b[0]), .y(y[0]));
-  AND u1 (.a(a[1]), .b(b[1]), .y(y[1]));
-  AND u2 (.a(a[2]), .b(b[2]), .y(y[2]));
-  AND u3 (.a(a[3]), .b(b[3]), .y(y[3]));
-  AND u4 (.a(a[4]), .b(b[4]), .y(y[4]));
-  AND u5 (.a(a[5]), .b(b[5]), .y(y[5]));
-  AND u6 (.a(a[6]), .b(b[6]), .y(y[6]));
-  AND u7 (.a(a[7]), .b(b[7]), .y(y[7]));
-endmodule`,
+  AND8: `AND u0, u1, u2, u3, u4, u5, u6, u7;
+in1[0] -> u0.in1; in2[0] -> u0.in2; u0.out -> out[0];
+in1[1] -> u1.in1; in2[1] -> u1.in2; u1.out -> out[1];
+in1[2] -> u2.in1; in2[2] -> u2.in2; u2.out -> out[2];
+in1[3] -> u3.in1; in2[3] -> u3.in2; u3.out -> out[3];
+in1[4] -> u4.in1; in2[4] -> u4.in2; u4.out -> out[4];
+in1[5] -> u5.in1; in2[5] -> u5.in2; u5.out -> out[5];
+in1[6] -> u6.in1; in2[6] -> u6.in2; u6.out -> out[6];
+in1[7] -> u7.in1; in2[7] -> u7.in2; u7.out -> out[7];`,
 
-  OR8_REDUCE: `module OR8_REDUCE (
-  input [7:0] a,
-  output y
-);
-  wire p0, p1, p2, p3, q0, q1;
-  OR u0 (.a(a[0]), .b(a[1]), .y(p0));
-  OR u1 (.a(a[2]), .b(a[3]), .y(p1));
-  OR u2 (.a(a[4]), .b(a[5]), .y(p2));
-  OR u3 (.a(a[6]), .b(a[7]), .y(p3));
-  OR u4 (.a(p0), .b(p1), .y(q0));
-  OR u5 (.a(p2), .b(p3), .y(q1));
-  OR u6 (.a(q0), .b(q1), .y(y));
-endmodule`,
+  OR8_REDUCE: `OR p0, p1, p2, p3, q0, q1, top;
+in[0] -> p0.in1; in[1] -> p0.in2;
+in[2] -> p1.in1; in[3] -> p1.in2;
+in[4] -> p2.in1; in[5] -> p2.in2;
+in[6] -> p3.in1; in[7] -> p3.in2;
+p0.out -> q0.in1; p1.out -> q0.in2;
+p2.out -> q1.in1; p3.out -> q1.in2;
+q0.out -> top.in1; q1.out -> top.in2;
+top.out -> out;`,
 
-  MUX2: `module MUX2 (
-  input d0,
-  input d1,
-  input sel,
-  output y
-);
-  wire nsel, t0, t1;
-  NOT u0 (.a(sel), .y(nsel));
-  AND u1 (.a(d0), .b(nsel), .y(t0));
-  AND u2 (.a(d1), .b(sel), .y(t1));
-  OR  u3 (.a(t0), .b(t1), .y(y));
-endmodule`,
+  MUX2: `NOT inv;
+AND a0, a1;
+OR top;
+sel -> inv.in, a1.in2;
+in1 -> a0.in1; inv.out -> a0.in2;
+in2 -> a1.in1;
+a0.out -> top.in1; a1.out -> top.in2;
+top.out -> out;`,
 
-  DMUX2: `module DMUX2 (
-  input d,
-  input sel,
-  output y0,
-  output y1
-);
-  wire nsel;
-  NOT u0 (.a(sel), .y(nsel));
-  AND u1 (.a(d), .b(nsel), .y(y0));
-  AND u2 (.a(d), .b(sel), .y(y1));
-endmodule`,
+  DMUX2: `NOT inv;
+AND a0, a1;
+sel -> inv.in, a1.in2;
+in -> a0.in1, a1.in1;
+inv.out -> a0.in2;
+a0.out -> out1;
+a1.out -> out2;`,
 
-  MUX4: `module MUX4 (
-  input d0,
-  input d1,
-  input d2,
-  input d3,
-  input [1:0] sel,
-  output y
-);
-  wire lo, hi;
-  MUX2 u0 (.d0(d0), .d1(d1), .sel(sel[0]), .y(lo));
-  MUX2 u1 (.d0(d2), .d1(d3), .sel(sel[0]), .y(hi));
-  MUX2 u2 (.d0(lo), .d1(hi), .sel(sel[1]), .y(y));
-endmodule`,
+  MUX4: `MUX2 lo, hi, top;
+in1 -> lo.in1; in2 -> lo.in2;
+in3 -> hi.in1; in4 -> hi.in2;
+sel[0] -> lo.sel, hi.sel;
+lo.out -> top.in1; hi.out -> top.in2;
+sel[1] -> top.sel;
+top.out -> out;`,
 
-  DMUX4: `module DMUX4 (
-  input d,
-  input [1:0] sel,
-  output y0,
-  output y1,
-  output y2,
-  output y3
-);
-  wire lo, hi;
-  DMUX2 u0 (.d(d), .sel(sel[1]), .y0(lo), .y1(hi));
-  DMUX2 u1 (.d(lo), .sel(sel[0]), .y0(y0), .y1(y1));
-  DMUX2 u2 (.d(hi), .sel(sel[0]), .y0(y2), .y1(y3));
-endmodule`,
+  DMUX4: `DMUX2 top, lo, hi;
+in -> top.in; sel[1] -> top.sel;
+top.out1 -> lo.in; top.out2 -> hi.in;
+sel[0] -> lo.sel, hi.sel;
+lo.out1 -> out1; lo.out2 -> out2;
+hi.out1 -> out3; hi.out2 -> out4;`,
 
-  HALF_ADD: `module HALF_ADD (
-  input a,
-  input b,
-  output sum,
-  output carry
-);
-  XOR u0 (.a(a), .b(b), .y(sum));
-  AND u1 (.a(a), .b(b), .y(carry));
-endmodule`,
+  HALF_ADD: `XOR ux; AND ua;
+in1 -> ux.in1, ua.in1;
+in2 -> ux.in2, ua.in2;
+ux.out -> sum;
+ua.out -> carry;`,
 
-  FULL_ADD: `module FULL_ADD (
-  input a,
-  input b,
-  input cin,
-  output sum,
-  output cout
-);
-  wire s1, c1, c2;
-  HALF_ADD u0 (.a(a), .b(b), .sum(s1), .carry(c1));
-  HALF_ADD u1 (.a(s1), .b(cin), .sum(sum), .carry(c2));
-  OR       u2 (.a(c1), .b(c2), .y(cout));
-endmodule`,
+  FULL_ADD: `HALF_ADD h1, h2;
+OR o;
+in1 -> h1.in1; in2 -> h1.in2;
+h1.sum -> h2.in1; cin -> h2.in2;
+h2.sum -> sum;
+h1.carry -> o.in1; h2.carry -> o.in2;
+o.out -> cout;`,
 
-  ADD8: `module ADD8 (
-  input [7:0] a,
-  input [7:0] b,
-  input cin,
-  output [7:0] sum,
-  output cout
-);
-  wire c0, c1, c2, c3, c4, c5, c6;
-  FULL_ADD u0 (.a(a[0]), .b(b[0]), .cin(cin), .sum(sum[0]), .cout(c0));
-  FULL_ADD u1 (.a(a[1]), .b(b[1]), .cin(c0),  .sum(sum[1]), .cout(c1));
-  FULL_ADD u2 (.a(a[2]), .b(b[2]), .cin(c1),  .sum(sum[2]), .cout(c2));
-  FULL_ADD u3 (.a(a[3]), .b(b[3]), .cin(c2),  .sum(sum[3]), .cout(c3));
-  FULL_ADD u4 (.a(a[4]), .b(b[4]), .cin(c3),  .sum(sum[4]), .cout(c4));
-  FULL_ADD u5 (.a(a[5]), .b(b[5]), .cin(c4),  .sum(sum[5]), .cout(c5));
-  FULL_ADD u6 (.a(a[6]), .b(b[6]), .cin(c5),  .sum(sum[6]), .cout(c6));
-  FULL_ADD u7 (.a(a[7]), .b(b[7]), .cin(c6),  .sum(sum[7]), .cout(cout));
-endmodule`,
+  ADD8: `FULL_ADD f0, f1, f2, f3, f4, f5, f6, f7;
+in1[0] -> f0.in1; in2[0] -> f0.in2; cin -> f0.cin; f0.sum -> sum[0]; f0.cout -> f1.cin;
+in1[1] -> f1.in1; in2[1] -> f1.in2; f1.sum -> sum[1]; f1.cout -> f2.cin;
+in1[2] -> f2.in1; in2[2] -> f2.in2; f2.sum -> sum[2]; f2.cout -> f3.cin;
+in1[3] -> f3.in1; in2[3] -> f3.in2; f3.sum -> sum[3]; f3.cout -> f4.cin;
+in1[4] -> f4.in1; in2[4] -> f4.in2; f4.sum -> sum[4]; f4.cout -> f5.cin;
+in1[5] -> f5.in1; in2[5] -> f5.in2; f5.sum -> sum[5]; f5.cout -> f6.cin;
+in1[6] -> f6.in1; in2[6] -> f6.in2; f6.sum -> sum[6]; f6.cout -> f7.cin;
+in1[7] -> f7.in1; in2[7] -> f7.in2; f7.sum -> sum[7]; f7.cout -> cout;`,
 
-  ALU8: `module ALU8 (
-  input [7:0] a,
-  input [7:0] b,
-  input [2:0] op,
-  output [7:0] y,
-  output zf,
-  output nf
-);
-  wire [7:0] not_a, not_b, add_y, sub_y, and_y, or_y, xor_y, inc_y, res;
-  wire any_nz;
+  ALU8: `ADD8 add, sub, inc;
+NOT8 nb, n_out;
+AND8 u_and;
+OR8  u_or;
+XOR8 u_xor;
+MUX8_8 mux;
+OR8_REDUCE orz;
+NOT nzf;
 
-  NOT8 u_na (.a(a), .y(not_a));
-  NOT8 u_nb (.a(b), .y(not_b));
+in1 -> add.in1, sub.in1, u_and.in1, u_or.in1, u_xor.in1, n_out.in, mux.in7, inc.in1;
+in2 -> add.in2, nb.in, u_and.in2, u_or.in2, u_xor.in2;
+0 -> add.cin, inc.in2;
+1 -> sub.cin, inc.cin;
+nb.out -> sub.in2;
 
-  ADD8 u_add (.a(a), .b(b),     .cin(1'b0), .sum(add_y), .cout());
-  ADD8 u_sub (.a(a), .b(not_b), .cin(1'b1), .sum(sub_y), .cout());
-  ADD8 u_inc (.a(a), .b(8'd0),  .cin(1'b1), .sum(inc_y), .cout());
+add.sum   -> mux.in1;
+sub.sum   -> mux.in2;
+u_and.out -> mux.in3;
+u_or.out  -> mux.in4;
+u_xor.out -> mux.in5;
+n_out.out -> mux.in6;
+inc.sum   -> mux.in8;
+op        -> mux.sel;
 
-  AND8 u_and (.a(a), .b(b), .y(and_y));
-  OR8  u_or  (.a(a), .b(b), .y(or_y));
-  XOR8 u_xor (.a(a), .b(b), .y(xor_y));
+mux.out    -> out, orz.in;
+orz.out    -> nzf.in;
+nzf.out    -> zf;
+mux.out[7] -> nf;`,
 
-  MUX8_8 u_mux (
-    .d0(add_y),
-    .d1(sub_y),
-    .d2(and_y),
-    .d3(or_y),
-    .d4(xor_y),
-    .d5(not_a),
-    .d6(a),
-    .d7(inc_y),
-    .sel(op),
-    .y(res)
-  );
+  REG1: `MUX2 m;
+DFF f;
+f.out -> m.in1, out;
+in   -> m.in2;
+load -> m.sel;
+m.out -> f.in;`,
 
-  assign y  = res;
-  assign nf = res[7];
-  OR8_REDUCE u_or_red (.a(res), .y(any_nz));
-  NOT        u_zf     (.a(any_nz), .y(zf));
-endmodule`,
+  REG8: `REG1 r0, r1, r2, r3, r4, r5, r6, r7;
+load -> r0.load, r1.load, r2.load, r3.load, r4.load, r5.load, r6.load, r7.load;
+in[0] -> r0.in; r0.out -> out[0];
+in[1] -> r1.in; r1.out -> out[1];
+in[2] -> r2.in; r2.out -> out[2];
+in[3] -> r3.in; r3.out -> out[3];
+in[4] -> r4.in; r4.out -> out[4];
+in[5] -> r5.in; r5.out -> out[5];
+in[6] -> r6.in; r6.out -> out[6];
+in[7] -> r7.in; r7.out -> out[7];`,
 
-  REG1: `module REG1 (
-  input d,
-  input wen,
-  output q
-);
-  wire q_cur, next_d;
-  MUX2 u_mux (.d0(q_cur), .d1(d), .sel(wen), .y(next_d));
-  DFF  u_dff (.d(next_d), .q(q_cur));
-  assign q = q_cur;
-endmodule`,
+  RAM8: `DMUX8 dm;
+REG16 r0, r1, r2, r3, r4, r5, r6, r7;
+MUX8_16 mx;
 
-  REG8: `module REG8 (
-  input [7:0] d,
-  input wen,
-  output [7:0] q
-);
-  REG1 u0 (.d(d[0]), .wen(wen), .q(q[0]));
-  REG1 u1 (.d(d[1]), .wen(wen), .q(q[1]));
-  REG1 u2 (.d(d[2]), .wen(wen), .q(q[2]));
-  REG1 u3 (.d(d[3]), .wen(wen), .q(q[3]));
-  REG1 u4 (.d(d[4]), .wen(wen), .q(q[4]));
-  REG1 u5 (.d(d[5]), .wen(wen), .q(q[5]));
-  REG1 u6 (.d(d[6]), .wen(wen), .q(q[6]));
-  REG1 u7 (.d(d[7]), .wen(wen), .q(q[7]));
-endmodule`,
+load -> dm.in;
+addr -> dm.sel, mx.sel;
+in -> r0.in, r1.in, r2.in, r3.in, r4.in, r5.in, r6.in, r7.in;
 
-  RAM8: `module RAM8 (
-  input [15:0] wdata,
-  input [2:0] addr,
-  input wen,
-  output [15:0] rdata
-);
-  wire w0, w1, w2, w3, w4, w5, w6, w7;
-  wire [15:0] q0, q1, q2, q3, q4, q5, q6, q7;
+dm.out1 -> r0.load; dm.out2 -> r1.load; dm.out3 -> r2.load; dm.out4 -> r3.load;
+dm.out5 -> r4.load; dm.out6 -> r5.load; dm.out7 -> r6.load; dm.out8 -> r7.load;
 
-  DMUX8 u_dmux (
-    .d(wen), .sel(addr),
-    .y0(w0), .y1(w1), .y2(w2), .y3(w3),
-    .y4(w4), .y5(w5), .y6(w6), .y7(w7)
-  );
+r0.out -> mx.in1; r1.out -> mx.in2; r2.out -> mx.in3; r3.out -> mx.in4;
+r4.out -> mx.in5; r5.out -> mx.in6; r6.out -> mx.in7; r7.out -> mx.in8;
+mx.out -> out;`,
 
-  REG16 r0 (.d(wdata), .wen(w0), .q(q0));
-  REG16 r1 (.d(wdata), .wen(w1), .q(q1));
-  REG16 r2 (.d(wdata), .wen(w2), .q(q2));
-  REG16 r3 (.d(wdata), .wen(w3), .q(q3));
-  REG16 r4 (.d(wdata), .wen(w4), .q(q4));
-  REG16 r5 (.d(wdata), .wen(w5), .q(q5));
-  REG16 r6 (.d(wdata), .wen(w6), .q(q6));
-  REG16 r7 (.d(wdata), .wen(w7), .q(q7));
+  PC16: `ADD16 inc;
+MUX2_16 m_load, m_rst;
+REG16 r;
 
-  MUX8_16 u_mux (
-    .d0(q0), .d1(q1), .d2(q2), .d3(q3),
-    .d4(q4), .d5(q5), .d6(q6), .d7(q7),
-    .sel(addr), .y(rdata)
-  );
-endmodule`,
+r.out -> inc.in1, out;
+0 -> inc.in2, m_rst.in2;
+1 -> inc.cin, r.load;
 
-  PC16: `module PC16 (
-  input [15:0] target,
-  input load,
-  input rst,
-  output [15:0] pc
-);
-  wire [15:0] cur, inc, after_load, next_pc;
-  ADD16   u_inc   (.a(cur), .b(16'h0000), .cin(1'b1), .sum(inc), .cout());
-  MUX2_16 u_load  (.d0(inc), .d1(target), .sel(load), .y(after_load));
-  MUX2_16 u_rst   (.d0(after_load), .d1(16'h0000), .sel(rst), .y(next_pc));
-  REG16   u_reg   (.d(next_pc), .wen(1'b1), .q(cur));
-  assign pc = cur;
-endmodule`,
+inc.sum -> m_load.in1;
+in      -> m_load.in2;
+load    -> m_load.sel;
 
-  REGFILE4: `module REGFILE4 (
-  input [1:0] raddr1,
-  input [1:0] raddr2,
-  input [1:0] waddr,
-  input [15:0] wdata,
-  input wen,
-  output [15:0] rdata1,
-  output [15:0] rdata2
-);
-  wire w0, w1, w2, w3;
-  wire [15:0] q0, q1, q2, q3;
+m_load.out -> m_rst.in1;
+rst        -> m_rst.sel;
 
-  DMUX4 u_dm (.d(wen), .sel(waddr), .y0(w0), .y1(w1), .y2(w2), .y3(w3));
-  REG16 r0 (.d(wdata), .wen(w0), .q(q0));
-  REG16 r1 (.d(wdata), .wen(w1), .q(q1));
-  REG16 r2 (.d(wdata), .wen(w2), .q(q2));
-  REG16 r3 (.d(wdata), .wen(w3), .q(q3));
+m_rst.out -> r.in;`,
 
-  MUX4_16 u_m1 (.d0(q0), .d1(q1), .d2(q2), .d3(q3), .sel(raddr1), .y(rdata1));
-  MUX4_16 u_m2 (.d0(q0), .d1(q1), .d2(q2), .d3(q3), .sel(raddr2), .y(rdata2));
-endmodule`,
+  REGFILE4: `DMUX4 dm;
+REG16 r0, r1, r2, r3;
+MUX4_16 m1, m2;
 
-  CTRL_UNIT: DEFAULT_CTRL_UNIT_CODE,
+load -> dm.in;
+waddr -> dm.sel;
+in -> r0.in, r1.in, r2.in, r3.in;
 
-  CPU_ET16: `module CPU_ET16 (
-  input [15:0] inst,
-  input [15:0] mem_rdata,
-  input rst,
-  output [15:0] pc,
-  output [15:0] mem_addr,
-  output [15:0] mem_wdata,
-  output mem_wen
-);
-  wire [1:0] rd, rs1, rs2, wb_sel;
-  wire [2:0] alu_op;
-  wire [15:0] imm16, rdata1, rdata2, alu_y, wb_data, pc_target;
-  wire reg_wen, jmp_uncond, jmp_zero, jmp_neg;
-  wire zf, nf, take_jz, take_jn, take_cond, pc_load;
+dm.out1 -> r0.load; dm.out2 -> r1.load; dm.out3 -> r2.load; dm.out4 -> r3.load;
+r0.out -> m1.in1, m2.in1;
+r1.out -> m1.in2, m2.in2;
+r2.out -> m1.in3, m2.in3;
+r3.out -> m1.in4, m2.in4;
 
-  CTRL_UNIT u_ctrl (
-    .inst(inst),
-    .rd(rd),
-    .rs1(rs1),
-    .rs2(rs2),
-    .alu_op(alu_op),
-    .imm16(imm16),
-    .reg_wen(reg_wen),
-    .wb_sel(wb_sel),
-    .mem_wen(mem_wen),
-    .jmp_uncond(jmp_uncond),
-    .jmp_zero(jmp_zero),
-    .jmp_neg(jmp_neg)
-  );
+raddr1 -> m1.sel; raddr2 -> m2.sel;
+m1.out -> out1; m2.out -> out2;`,
 
-  REGFILE4 u_rf (
-    .raddr1(rs1),
-    .raddr2(rs2),
-    .waddr(rd),
-    .wdata(wb_data),
-    .wen(reg_wen),
-    .rdata1(rdata1),
-    .rdata2(rdata2)
-  );
+  CTRL_UNIT: `NOT u_not;
+DMUX8 u_dec;
+AND u_op0;
+OR u_op1, u_op2, u_rw0, u_rw1;
 
-  ALU16 u_alu (
-    .a(rdata1),
-    .b(rdata2),
-    .op(alu_op),
-    .y(alu_y),
-    .zf(zf),
-    .nf(nf)
-  );
+inst[11:10] -> rd;
+inst[9:8]   -> rs1;
+inst[7:6]   -> rs2;
+sext(inst[7:0], 16) -> imm16;
 
-  MUX4_16 u_wb (
-    .d0(alu_y),
-    .d1(mem_rdata),
-    .d2(imm16),
-    .d3(16'h0000),
-    .sel(wb_sel),
-    .y(wb_data)
-  );
+inst[15] -> u_not.in, u_dec.in, u_op1.in1, u_op2.in1;
+inst[14:12] -> u_dec.sel;
 
-  assign mem_addr  = rdata1;
-  assign mem_wdata = rdata2;
+u_not.out -> u_op0.in1, u_rw0.in1;
+inst[12] -> u_op0.in2;
+inst[13] -> u_op1.in2;
+inst[14] -> u_op2.in2;
 
-  AND u_jz (.a(jmp_zero), .b(zf), .y(take_jz));
-  AND u_jn (.a(jmp_neg),  .b(nf), .y(take_jn));
-  OR  u_c0 (.a(take_jz),  .b(take_jn), .y(take_cond));
-  OR  u_ld (.a(jmp_uncond), .b(take_cond), .y(pc_load));
+u_op0.out -> alu_op[0];
+u_op1.out -> alu_op[1];
+u_op2.out -> alu_op[2];
 
-  MUX2_16 u_tgt (.d0(rdata2), .d1(rdata1), .sel(jmp_uncond), .y(pc_target));
+u_dec.out1 -> u_rw0.in2, wb_sel[1];
+u_dec.out2 -> u_rw1.in2, wb_sel[0];
+u_rw0.out  -> u_rw1.in1;
+u_rw1.out  -> reg_wen;
 
-  PC16 u_pc (.target(pc_target), .load(pc_load), .rst(rst), .pc(pc));
-endmodule`,
+u_dec.out3 -> mem_wen;
+u_dec.out4 -> jmp_uncond;
+u_dec.out5 -> jmp_zero;
+u_dec.out6 -> jmp_neg;`,
+
+  CPU_ET16: `CTRL_UNIT ctrl;
+REGFILE4  rf;
+ALU16     alu;
+MUX4_16   wb;
+MUX2_16   tgt;
+AND       a_jz, a_jn;
+OR        o_cond, o_load;
+PC16      p;
+
+inst -> ctrl.inst;
+ctrl.rs1 -> rf.raddr1;
+ctrl.rs2 -> rf.raddr2;
+ctrl.rd  -> rf.waddr;
+ctrl.reg_wen -> rf.load;
+
+rf.out1 -> alu.in1, mem_addr, tgt.in2;
+rf.out2 -> alu.in2, mem_wdata, tgt.in1;
+ctrl.alu_op -> alu.op;
+
+alu.out -> wb.in1;
+mem_rdata -> wb.in2;
+ctrl.imm16 -> wb.in3;
+0 -> wb.in4;
+ctrl.wb_sel -> wb.sel;
+wb.out -> rf.in;
+
+ctrl.mem_wen -> mem_wen;
+
+ctrl.jmp_zero -> a_jz.in1;
+alu.zf -> a_jz.in2;
+ctrl.jmp_neg -> a_jn.in1;
+alu.nf -> a_jn.in2;
+a_jz.out -> o_cond.in1;
+a_jn.out -> o_cond.in2;
+ctrl.jmp_uncond -> o_load.in1, tgt.sel;
+o_cond.out -> o_load.in2;
+
+tgt.out -> p.in;
+o_load.out -> p.load;
+rst -> p.rst;
+p.out -> pc;`,
 };
 
-describe("ET-16 original curriculum & golden structural Verilog verification", () => {
+describe("ET-16 original curriculum & golden C++-style wire syntax verification", () => {
   it("contains 46 catalog entries (1 tutorial + 22 tasks + 2 primitives + 21 derived), 9 docs, and 23 test suites", () => {
     expect(MISSIONS.length).toBe(46);
     expect(DOCS.length).toBe(9);
@@ -471,13 +363,10 @@ describe("ET-16 original curriculum & golden structural Verilog verification", (
   });
 
   it("rejects wrong logic cleanly with failed row details", () => {
-    const res = verifyDesign(
-      "NOT",
-      `module NOT (input a, output y);\n  assign y = a;\nendmodule`,
-    );
+    const res = verifyDesign("NOT", `in -> out;`);
     expect(res.compiled).toBe(true);
     expect(res.passed).toBe(false);
     expect(res.failedTests).toBe(2);
-    expect(res.testResults.every((r) => !r.passed && r.mismatchPins.includes("y"))).toBe(true);
+    expect(res.testResults.every((r) => !r.passed && r.mismatchPins.includes("out"))).toBe(true);
   });
 });

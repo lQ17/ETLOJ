@@ -1,59 +1,69 @@
 import { describe, expect, it } from "vitest";
 import { getCompletions } from "../src/index.js";
 
-describe("ET-HDL (structural Verilog) autocomplete", () => {
-  it("suggests module body keywords and unlocked device types", () => {
-    const code = "module M (input a, output y);\n  ";
+describe("C++-style wire syntax autocomplete", () => {
+  it("suggests inputs, instances, device types, builtins, and constants at start of line", () => {
+    const code = "NAND n1;\n";
     const items = getCompletions(code, code.length, {
+      missionIface: "chip NOT\nin: in\nout: out",
       unlockedDeviceTypes: ["NAND", "NOT"],
     });
-    expect(items.map((i) => i.insertText)).toContain("wire ");
-    expect(items.map((i) => i.insertText)).toContain("assign ");
-    expect(items.map((i) => i.insertText)).toContain("NAND");
-    expect(items.map((i) => i.insertText)).toContain("NOT");
+    const inserts = items.map((i) => i.insertText);
+    expect(inserts).toContain("in");
+    expect(inserts).toContain("n1.");
+    expect(inserts).toContain("NAND ");
+    expect(inserts).toContain("NOT ");
+    expect(inserts).toContain("sext(");
+    expect(inserts).toContain("repeat(");
   });
 
-  it("suggests unconnected named ports after '.' inside instantiation", () => {
-    const code = "module M (input a, input b, output y);\n  NAND u0 (.a(a), .";
-    const items = getCompletions(code, code.length, {
+  it("suggests output pins before '->' and input pins after '->'", () => {
+    const before = "NAND n1, n2;\nn1.";
+    const outItems = getCompletions(before, before.length, {
+      missionIface: "chip AND\nin: in1, in2\nout: out",
       unlockedDeviceTypes: ["NAND"],
     });
-    expect(items.map((i) => i.label)).toEqual([".b", ".y"]);
-  });
+    expect(outItems.map((i) => i.label)).toEqual(["out"]);
 
-  it("suggests inputs, wires, and constants inside .port(", () => {
-    const code = "module M (input a, output y);\n  wire t;\n  NAND u0 (.a(";
-    const items = getCompletions(code, code.length, {
+    const after = "NAND n1, n2;\nn1.out -> n2.";
+    const inItems = getCompletions(after, after.length, {
+      missionIface: "chip AND\nin: in1, in2\nout: out",
       unlockedDeviceTypes: ["NAND"],
     });
-    const labels = items.map((i) => i.insertText);
-    expect(labels).toContain("a");
-    expect(labels).toContain("t");
-    expect(labels).toContain("1'b0");
+    expect(inItems.map((i) => i.label)).toEqual(["in1", "in2"]);
   });
 
-  it("expands 0-based bus indices and descending slice endings", () => {
-    const idxCode = "module M (input [3:0] d, output [3:0] y);\n  assign y = d[";
-    const idxItems = getCompletions(idxCode, idxCode.length);
-    expect(idxItems.map((i) => i.label)).toEqual(["d[3]", "d[2]", "d[1]", "d[0]"]);
+  it("suggests output ports and declared instances after '->'", () => {
+    const code = "NAND n1;\nin -> ";
+    const items = getCompletions(code, code.length, {
+      missionIface: "chip NOT\nin: in\nout: out",
+      unlockedDeviceTypes: ["NAND"],
+    });
+    const inserts = items.map((i) => i.insertText);
+    expect(inserts).toContain("out");
+    expect(inserts).toContain("n1.");
+    expect(inserts).not.toContain("in");
+  });
 
-    const sliceCode = "module M (input [3:0] d, output [2:0] y);\n  assign y = d[2:";
-    const sliceItems = getCompletions(sliceCode, sliceCode.length);
-    expect(sliceItems.map((i) => i.label)).toEqual(["d[2:1]", "d[2:0]"]);
+  it("expands 0-based bus indices and descending slice endings for ports and instance pins", () => {
+    const iface = "chip M\nin: in[3:0]\nout: out[3:0]";
+    const idxCode = "in[";
+    const idxItems = getCompletions(idxCode, idxCode.length, { missionIface: iface });
+    expect(idxItems.map((i) => i.label)).toEqual(["in[3]", "in[2]", "in[1]", "in[0]"]);
+
+    const sliceCode = "in[2:";
+    const sliceItems = getCompletions(sliceCode, sliceCode.length, { missionIface: iface });
+    expect(sliceItems.map((i) => i.label)).toEqual(["in[2:1]", "in[2:0]"]);
     expect(sliceItems.map((i) => i.insertText)).toEqual(["1]", "0]"]);
-  });
 
-  it("suggests outputs/wires on left of assign and inputs/wires on right", () => {
-    const lhsCode = "module M (input a, output y);\n  wire w;\n  assign ";
-    const lhs = getCompletions(lhsCode, lhsCode.length).map((i) => i.insertText);
-    expect(lhs).toContain("y");
-    expect(lhs).toContain("w");
-    expect(lhs).not.toContain("a");
-
-    const rhsCode = "module M (input a, output y);\n  wire w;\n  assign y = ";
-    const rhs = getCompletions(rhsCode, rhsCode.length).map((i) => i.insertText);
-    expect(rhs).toContain("a");
-    expect(rhs).toContain("w");
-    expect(rhs).not.toContain("y");
+    const pinCode = "ALU8 alu;\nalu.out[";
+    const pinItems = getCompletions(pinCode, pinCode.length, {
+      missionIface: "chip T\nin: in[7:0]\nout: out[7:0]",
+      unlockedDeviceTypes: ["ALU8"],
+    });
+    expect(pinItems.map((i) => i.label)).toEqual([
+      "alu.out[7]", "alu.out[6]", "alu.out[5]", "alu.out[4]",
+      "alu.out[3]", "alu.out[2]", "alu.out[1]", "alu.out[0]",
+    ]);
   });
 });

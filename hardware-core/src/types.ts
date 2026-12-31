@@ -192,6 +192,7 @@ export interface CompletionItem {
 }
 
 export interface CompletionContext {
+  missionIface?: string;
   unlockedDeviceTypes?: string[];
   devicePins?: Record<string, { inputs: SignalDecl[]; outputs: SignalDecl[] }>;
 }

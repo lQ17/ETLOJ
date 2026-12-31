@@ -82,32 +82,19 @@ function createInMemoryPrisma() {
   return { client: client as unknown as PrismaService, progress, submissions };
 }
 
-const VALID_NOT = `module NOT (
-  input a,
-  output y
-);
-  NAND u0 (.a(a), .b(a), .y(y));
-endmodule`;
+const VALID_NOT = `NAND n1;
+in -> n1.in1, n1.in2;
+n1.out -> out;`;
 
-const INEFFICIENT_NOT = `module NOT (
-  input a,
-  output y
-);
-  wire t1, t2;
-  NAND u0 (.a(a), .b(a), .y(t1));
-  NAND u1 (.a(t1), .b(t1), .y(t2));
-  NAND u2 (.a(t2), .b(t2), .y(y));
-endmodule`;
+const INEFFICIENT_NOT = `NAND n1, n2, n3;
+in -> n1.in1, n1.in2;
+n1.out -> n2.in1, n2.in2;
+n2.out -> n3.in1, n3.in2;
+n3.out -> out;`;
 
-const VALID_AND = `module AND (
-  input a,
-  input b,
-  output y
-);
-  wire t;
-  NAND u0 (.a(a), .b(b), .y(t));
-  NOT  u1 (.a(t), .y(y));
-endmodule`;
+const VALID_AND = `NAND n1; NOT inv;
+in1 -> n1.in1; in2 -> n1.in2;
+n1.out -> inv.in; inv.out -> out;`;
 
 describe("HardwareService authoritative verification & concurrency", () => {
   it("throws NotFoundException / BadRequestException for invalid mission keys", async () => {
@@ -125,7 +112,7 @@ describe("HardwareService authoritative verification & concurrency", () => {
     const service = new HardwareService(client);
     const res = await service.submit(1, {
       missionKey: "NOT",
-      code: "module NOT (input a, output y);\n  assign y = ~a;\nendmodule",
+      code: "// 错误示例\n~in -> out;",
     });
     expect(res.passed).toBe(false);
     expect(res.result.diagnostics[0].messageZh).toContain("第 2 行");
@@ -175,10 +162,10 @@ describe("HardwareService authoritative verification & concurrency", () => {
         // Forged claim with broken logic
         {
           missionKey: "LAB0_START",
-          savedCode: "module LAB0_START (input a, input b, output y);\n  assign y = a;\nendmodule",
+          savedCode: "in1 -> out1; [in1, in2] -> out2;",
           updatedAt: Date.now(),
           claimedCompleted: true,
-          candidateCode: "module LAB0_START (input a, input b, output y);\n  assign y = a;\nendmodule",
+          candidateCode: "in1 -> out1; [in1, in2] -> out2;",
         },
       ],
     });
@@ -191,7 +178,7 @@ describe("HardwareService authoritative verification & concurrency", () => {
     // Forged claim MUST NOT be marked completed, but draft is preserved
     expect(progress.get("7:LAB0_START")?.completed).toBe(false);
     expect(progress.get("7:LAB0_START")?.bestNand).toBeNull();
-    expect(progress.get("7:LAB0_START")?.savedCode).toContain("assign y = a");
+    expect(progress.get("7:LAB0_START")?.savedCode).toContain("in1 -> out1");
   });
 
   it("skips re-verifying already completed missions with identical code, but re-verifies new better code", async () => {

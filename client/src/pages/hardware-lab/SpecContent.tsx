@@ -1,4 +1,5 @@
 import { Fragment, useMemo } from "react";
+import { parseModuleHeader } from "hardware-core";
 import PinDiagram from "./PinDiagram";
 
 interface SpecSection {
@@ -162,19 +163,7 @@ function renderInlineCode(text: string) {
   });
 }
 
-/** 检测连续的 ASCII 位字段示意图块（如 DECODER 的 bit: ... 图） */
-function isBitDiagramLine(line: string): boolean {
-  const trimmed = line.trim();
-  if (!trimmed) return false;
-  return (
-    /^bit:\s+/.test(trimmed) ||
-    /^instr\[[^\]]+\]:\s+/.test(trimmed) ||
-    /^\\__\/|^[|\\/\-\s]+$/.test(trimmed) ||
-    (/--+\/$/.test(trimmed) && trimmed.includes("instr["))
-  );
-}
-
-/** 结构化渲染正文小节（支持段落、无序/有序列表与内嵌位字段图） */
+/** 结构化渲染正文小节（支持段落、无序/有序列表） */
 function renderProseBody(body: string) {
   const lines = body.split("\n");
   const blocks: React.ReactNode[] = [];
@@ -187,25 +176,6 @@ function renderProseBody(body: string) {
 
     if (!trimmed) {
       i++;
-      continue;
-    }
-
-    // ASCII 位字段图块
-    if (isBitDiagramLine(line)) {
-      const diagLines: string[] = [];
-      while (
-        i < lines.length &&
-        (isBitDiagramLine(lines[i]) ||
-          (diagLines.length > 0 && lines[i].trim().includes("--/")))
-      ) {
-        diagLines.push(lines[i]);
-        i++;
-      }
-      blocks.push(
-        <pre key={`diag-${keyCounter++}`} className="hw-spec-diagram">
-          {diagLines.join("\n")}
-        </pre>,
-      );
       continue;
     }
 
@@ -262,8 +232,7 @@ function renderProseBody(body: string) {
       i < lines.length &&
       lines[i].trim() !== "" &&
       !/^\s*-\s+/.test(lines[i]) &&
-      !/^\d+\.\s+/.test(lines[i].trim()) &&
-      !isBitDiagramLine(lines[i])
+      !/^\d+\.\s+/.test(lines[i].trim())
     ) {
       paraLines.push(lines[i].trim());
       i++;
@@ -279,28 +248,28 @@ function renderProseBody(body: string) {
 }
 
 function renderIfaceCard(iface: string) {
-  const lines = iface.split("\n");
+  const { inputs, outputs } = parseModuleHeader(iface);
+  if (inputs.length === 0 && outputs.length === 0) return null;
+  const fmt = (name: string, width: number) =>
+    width > 1 ? `${name}[${width - 1}:0]` : name;
   return (
     <div className="hw-spec-iface">
-      {lines.map((line, idx) => {
-        const trimmed = line.trim();
-        if (!trimmed) return null;
-        const m = /^(\s*)(module|input|output)\b(.*)$/.exec(line);
-        if (!m) {
-          return (
-            <div key={idx} className="hw-spec-iface-val">
-              {line}
-            </div>
-          );
-        }
-        return (
-          <div key={idx} className="hw-spec-iface-line" style={{ whiteSpace: "pre" }}>
-            <span>{m[1]}</span>
-            <span className="hw-spec-iface-key">{m[2]}</span>
-            <span className="hw-spec-iface-val">{m[3]}</span>
-          </div>
-        );
-      })}
+      {inputs.length > 0 && (
+        <div className="hw-spec-iface-line">
+          <span className="hw-spec-iface-key">输入：</span>
+          <span className="hw-spec-iface-val">
+            {inputs.map((s) => fmt(s.name, s.width)).join("、")}
+          </span>
+        </div>
+      )}
+      {outputs.length > 0 && (
+        <div className="hw-spec-iface-line">
+          <span className="hw-spec-iface-key">输出：</span>
+          <span className="hw-spec-iface-val">
+            {outputs.map((s) => fmt(s.name, s.width)).join("、")}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

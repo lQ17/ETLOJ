@@ -132,7 +132,7 @@ export default function HardwareLabListPage() {
           <div className="hw-header-title-wrap">
             <h1 className="hw-header-title">芯源计划</h1>
             <p className="hw-header-subtitle">
-              从与非门 NAND 出发，用结构级 Verilog 逐级构建 ET-16 处理器
+              从最基础的与非门 NAND 出发，摆出芯片、拉上导线，逐级搭出你的 16 位处理器
             </p>
           </div>
           <div className="hw-header-actions">

@@ -139,19 +139,11 @@ function buildHdlSnippet(spec: DevicePinSpec): {
   partDecl: string;
   fullExample: string;
 } {
-  const inst = `u_${spec.type.toLowerCase()}`;
-  const fmtPinArg = (name: string, width: number) =>
-    width > 1 ? `.${name}(/* [${width - 1}:0] */)` : `.${name}()`;
-  const allPorts = [
-    ...spec.inputs.map((i) => fmtPinArg(i.name, i.width)),
-    ...spec.outputs.map((o) => fmtPinArg(o.name, o.width)),
-  ];
-  const partDecl = `${spec.type} ${inst} (${allPorts.join(", ")});`;
-  const lines = [
-    ...spec.inputs.map((i) => `  .${i.name}(${i.name})`),
-    ...spec.outputs.map((o) => `  .${o.name}(${o.name})`),
-  ];
-  const fullExample = `${spec.type} ${inst} (\n${lines.join(",\n")}\n);`;
+  const inst = `u1`;
+  const partDecl = `${spec.type} ${inst};`;
+  const inLines = spec.inputs.map((i) => `${i.name} -> ${inst}.${i.name};`).join(" ");
+  const outLines = spec.outputs.map((o) => `${inst}.${o.name} -> ...;`).join(" ");
+  const fullExample = `${partDecl}\n// 连入：${inLines}\n// 连出：${outLines}`;
   return { partDecl, fullExample };
 }
 

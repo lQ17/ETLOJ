@@ -7,15 +7,17 @@ function fmtPin(sig: SignalDecl): string {
 
 interface PinDiagramProps {
   iface: string;
+  moduleName?: string;
 }
 
 /**
  * 基于模块接口定义自动渲染矢量 SVG 芯片引脚框图（替代 ASCII 字符画）。
  */
-export default function PinDiagram({ iface }: PinDiagramProps) {
+export default function PinDiagram({ iface, moduleName: fallbackName }: PinDiagramProps) {
   const parsed = useMemo(() => parseModuleHeader(iface), [iface]);
 
-  const { moduleName, inputs, outputs } = parsed;
+  const moduleName = parsed.moduleName || fallbackName || "";
+  const { inputs, outputs } = parsed;
   if (inputs.length === 0 && outputs.length === 0) return null;
 
   const rows = Math.max(inputs.length, outputs.length, 1);

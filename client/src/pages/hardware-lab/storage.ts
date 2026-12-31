@@ -7,7 +7,7 @@ export interface LocalMissionState {
   bestCode: string | null;
 }
 
-const STORAGE_KEY = "etloj_hardware_lab_v2";
+const STORAGE_KEY = "etloj_hardware_lab_v5";
 
 export function loadLocalHardwareState(): Record<string, LocalMissionState> {
   try {

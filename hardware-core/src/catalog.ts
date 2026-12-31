@@ -47,64 +47,39 @@ export const CATEGORY_LABELS_ZH: Record<string, string> = {
 };
 
 /**
- * 内置默认 CTRL_UNIT 结构级 Verilog 实现，仅在未提供用户自定义 CTRL_UNIT 代码时
+ * 内置默认 CTRL_UNIT 连线语法实现，仅在未提供用户自定义 CTRL_UNIT 代码时
  * 用于单元测试或独立仿真 CPU_ET16。服务端提交 CPU_ET16 时优先使用用户已通过验证的版本。
  */
-export const DEFAULT_CTRL_UNIT_CODE = `module CTRL_UNIT (
-  input [15:0] inst,
-  output [1:0] rd,
-  output [1:0] rs1,
-  output [1:0] rs2,
-  output [2:0] alu_op,
-  output [15:0] imm16,
-  output reg_wen,
-  output [1:0] wb_sel,
-  output mem_wen,
-  output jmp_uncond,
-  output jmp_zero,
-  output jmp_neg
-);
-  wire op3, not_op3;
-  wire d0, d1, d2, d3, d4, d5, d6, d7;
-  wire r_or_ldi;
+export const DEFAULT_CTRL_UNIT_CODE = `// ET-16 控制译码单元参考实现
+NOT u_not;
+DMUX8 u_dec;
+AND u_op0;
+OR u_op1, u_op2, u_rw0, u_rw1;
 
-  assign rd    = inst[11:10];
-  assign rs1   = inst[9:8];
-  assign rs2   = inst[7:6];
-  assign imm16 = {{8{inst[7]}}, inst[7:0]};
-  assign op3   = inst[15];
+inst[11:10] -> rd;
+inst[9:8]   -> rs1;
+inst[7:6]   -> rs2;
+sext(inst[7:0], 16) -> imm16;
 
-  NOT u_not_op3 (.a(op3), .y(not_op3));
+inst[15] -> u_not.in, u_dec.in, u_op1.in1, u_op2.in1;
+inst[14:12] -> u_dec.sel;
 
-  // opcode[3] == 1 时的 8 路译码：LDI, LD, ST, JMP, JZ, JN, NOP, NOP
-  DMUX8 u_dec (
-    .d(op3),
-    .sel(inst[14:12]),
-    .y0(d0),
-    .y1(d1),
-    .y2(d2),
-    .y3(d3),
-    .y4(d4),
-    .y5(d5),
-    .y6(d6),
-    .y7(d7)
-  );
+u_not.out -> u_op0.in1, u_rw0.in1;
+inst[12] -> u_op0.in2;
+inst[13] -> u_op1.in2;
+inst[14] -> u_op2.in2;
 
-  // op3 == 0 时 alu_op = inst[14:12]；op3 == 1 时 alu_op = 3'b110 (PASS_A)
-  AND u_op0 (.a(not_op3), .b(inst[12]), .y(alu_op[0]));
-  OR  u_op1 (.a(op3), .b(inst[13]), .y(alu_op[1]));
-  OR  u_op2 (.a(op3), .b(inst[14]), .y(alu_op[2]));
+u_op0.out -> alu_op[0];
+u_op1.out -> alu_op[1];
+u_op2.out -> alu_op[2];
 
-  // reg_wen = (~op3) | LDI | LD
-  OR u_rw0 (.a(not_op3), .b(d0), .y(r_or_ldi));
-  OR u_rw1 (.a(r_or_ldi), .b(d1), .y(reg_wen));
+u_dec.out1 -> u_rw0.in2, wb_sel[1];
+u_dec.out2 -> u_rw1.in2, wb_sel[0];
+u_rw0.out  -> u_rw1.in1;
+u_rw1.out  -> reg_wen;
 
-  // wb_sel: 00=ALU, 01=MEM (LD), 10=IMM (LDI)
-  assign wb_sel[0]  = d1;
-  assign wb_sel[1]  = d0;
-  assign mem_wen    = d2;
-  assign jmp_uncond = d3;
-  assign jmp_zero   = d4;
-  assign jmp_neg    = d5;
-endmodule
+u_dec.out3 -> mem_wen;
+u_dec.out4 -> jmp_uncond;
+u_dec.out5 -> jmp_zero;
+u_dec.out6 -> jmp_neg;
 `;

@@ -86,7 +86,7 @@ describe("HardwareController authorization and validation", () => {
   });
 
   it("strips forged score/completed/bestNand/passed fields via ValidationPipe whitelist", async () => {
-    const validCode = "module NOT (input a, output y);\n  NAND u0 (.a(a), .b(a), .y(y));\nendmodule";
+    const validCode = "NAND n1; in -> n1.in1, n1.in2; n1.out -> out;";
     await request(app.getHttpServer())
       .post("/api/hardware/submissions")
       .send({

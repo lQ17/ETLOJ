@@ -81,15 +81,15 @@ function busKey(base: string, width: number, i: number): string {
 export class NandDevice extends Device {
   constructor(name: string, private readonly busSize: number) {
     super(name);
-    addBus((p) => this.addInput(p), "a", busSize);
-    addBus((p) => this.addInput(p), "b", busSize);
-    addBus((p) => this.addOutput(p), "y", busSize);
+    addBus((p) => this.addInput(p), "in1", busSize);
+    addBus((p) => this.addInput(p), "in2", busSize);
+    addBus((p) => this.addOutput(p), "out", busSize);
   }
   step(): void {
     for (let i = 0; i < this.busSize; i++) {
-      const a = this.inputs.get(busKey("a", this.busSize, i))!.getValue();
-      const b = this.inputs.get(busKey("b", this.busSize, i))!.getValue();
-      this.outputs.get(busKey("y", this.busSize, i))!.setValue(!(a && b));
+      const a = this.inputs.get(busKey("in1", this.busSize, i))!.getValue();
+      const b = this.inputs.get(busKey("in2", this.busSize, i))!.getValue();
+      this.outputs.get(busKey("out", this.busSize, i))!.setValue(!(a && b));
     }
   }
 }
@@ -97,13 +97,13 @@ export class NandDevice extends Device {
 export class NotDevice extends Device {
   constructor(name: string, private readonly busSize: number) {
     super(name);
-    addBus((p) => this.addInput(p), "a", busSize);
-    addBus((p) => this.addOutput(p), "y", busSize);
+    addBus((p) => this.addInput(p), "in", busSize);
+    addBus((p) => this.addOutput(p), "out", busSize);
   }
   step(): void {
     for (let i = 0; i < this.busSize; i++) {
-      const a = this.inputs.get(busKey("a", this.busSize, i))!.getValue();
-      this.outputs.get(busKey("y", this.busSize, i))!.setValue(!a);
+      const a = this.inputs.get(busKey("in", this.busSize, i))!.getValue();
+      this.outputs.get(busKey("out", this.busSize, i))!.setValue(!a);
     }
   }
 }
@@ -111,15 +111,15 @@ export class NotDevice extends Device {
 export class AndDevice extends Device {
   constructor(name: string, private readonly busSize: number) {
     super(name);
-    addBus((p) => this.addInput(p), "a", busSize);
-    addBus((p) => this.addInput(p), "b", busSize);
-    addBus((p) => this.addOutput(p), "y", busSize);
+    addBus((p) => this.addInput(p), "in1", busSize);
+    addBus((p) => this.addInput(p), "in2", busSize);
+    addBus((p) => this.addOutput(p), "out", busSize);
   }
   step(): void {
     for (let i = 0; i < this.busSize; i++) {
-      const a = this.inputs.get(busKey("a", this.busSize, i))!.getValue();
-      const b = this.inputs.get(busKey("b", this.busSize, i))!.getValue();
-      this.outputs.get(busKey("y", this.busSize, i))!.setValue(a && b);
+      const a = this.inputs.get(busKey("in1", this.busSize, i))!.getValue();
+      const b = this.inputs.get(busKey("in2", this.busSize, i))!.getValue();
+      this.outputs.get(busKey("out", this.busSize, i))!.setValue(a && b);
     }
   }
 }
@@ -127,15 +127,15 @@ export class AndDevice extends Device {
 export class OrDevice extends Device {
   constructor(name: string, private readonly busSize: number) {
     super(name);
-    addBus((p) => this.addInput(p), "a", busSize);
-    addBus((p) => this.addInput(p), "b", busSize);
-    addBus((p) => this.addOutput(p), "y", busSize);
+    addBus((p) => this.addInput(p), "in1", busSize);
+    addBus((p) => this.addInput(p), "in2", busSize);
+    addBus((p) => this.addOutput(p), "out", busSize);
   }
   step(): void {
     for (let i = 0; i < this.busSize; i++) {
-      const a = this.inputs.get(busKey("a", this.busSize, i))!.getValue();
-      const b = this.inputs.get(busKey("b", this.busSize, i))!.getValue();
-      this.outputs.get(busKey("y", this.busSize, i))!.setValue(a || b);
+      const a = this.inputs.get(busKey("in1", this.busSize, i))!.getValue();
+      const b = this.inputs.get(busKey("in2", this.busSize, i))!.getValue();
+      this.outputs.get(busKey("out", this.busSize, i))!.setValue(a || b);
     }
   }
 }
@@ -143,15 +143,15 @@ export class OrDevice extends Device {
 export class XorDevice extends Device {
   constructor(name: string, private readonly busSize: number) {
     super(name);
-    addBus((p) => this.addInput(p), "a", busSize);
-    addBus((p) => this.addInput(p), "b", busSize);
-    addBus((p) => this.addOutput(p), "y", busSize);
+    addBus((p) => this.addInput(p), "in1", busSize);
+    addBus((p) => this.addInput(p), "in2", busSize);
+    addBus((p) => this.addOutput(p), "out", busSize);
   }
   step(): void {
     for (let i = 0; i < this.busSize; i++) {
-      const a = this.inputs.get(busKey("a", this.busSize, i))!.getValue();
-      const b = this.inputs.get(busKey("b", this.busSize, i))!.getValue();
-      this.outputs.get(busKey("y", this.busSize, i))!.setValue(a !== b);
+      const a = this.inputs.get(busKey("in1", this.busSize, i))!.getValue();
+      const b = this.inputs.get(busKey("in2", this.busSize, i))!.getValue();
+      this.outputs.get(busKey("out", this.busSize, i))!.setValue(a !== b);
     }
   }
 }
@@ -159,18 +159,18 @@ export class XorDevice extends Device {
 export class OrReduceDevice extends Device {
   constructor(name: string, private readonly width: number) {
     super(name);
-    addBus((p) => this.addInput(p), "a", width);
-    this.addOutput("y");
+    addBus((p) => this.addInput(p), "in", width);
+    this.addOutput("out");
   }
   step(): void {
     let any = false;
     for (let i = 0; i < this.width; i++) {
-      if (this.inputs.get(`a[${i}]`)!.getValue()) {
+      if (this.inputs.get(`in[${i}]`)!.getValue()) {
         any = true;
         break;
       }
     }
-    this.outputs.get("y")!.setValue(any);
+    this.outputs.get("out")!.setValue(any);
   }
 }
 
@@ -180,10 +180,10 @@ export class MuxDevice extends Device {
     super(name);
     this.selBits = Math.round(Math.log2(ways));
     for (let w = 0; w < ways; w++) {
-      addBus((p) => this.addInput(p), `d${w}`, busSize);
+      addBus((p) => this.addInput(p), `in${w + 1}`, busSize);
     }
     addBus((p) => this.addInput(p), "sel", this.selBits);
-    addBus((p) => this.addOutput(p), "y", busSize);
+    addBus((p) => this.addOutput(p), "out", busSize);
   }
   step(): void {
     let sel = 0;
@@ -193,8 +193,8 @@ export class MuxDevice extends Device {
       }
     }
     for (let i = 0; i < this.busSize; i++) {
-      const val = this.inputs.get(busKey(`d${sel}`, this.busSize, i))!.getValue();
-      this.outputs.get(busKey("y", this.busSize, i))!.setValue(val);
+      const val = this.inputs.get(busKey(`in${sel + 1}`, this.busSize, i))!.getValue();
+      this.outputs.get(busKey("out", this.busSize, i))!.setValue(val);
     }
   }
 }
@@ -204,10 +204,10 @@ export class DmuxDevice extends Device {
   constructor(name: string, private readonly ways: number) {
     super(name);
     this.selBits = Math.round(Math.log2(ways));
-    this.addInput("d");
+    this.addInput("in");
     addBus((p) => this.addInput(p), "sel", this.selBits);
     for (let w = 0; w < ways; w++) {
-      this.addOutput(`y${w}`);
+      this.addOutput(`out${w + 1}`);
     }
   }
   step(): void {
@@ -217,9 +217,9 @@ export class DmuxDevice extends Device {
         sel |= 1 << b;
       }
     }
-    const data = this.inputs.get("d")!.getValue();
+    const data = this.inputs.get("in")!.getValue();
     for (let w = 0; w < this.ways; w++) {
-      this.outputs.get(`y${w}`)!.setValue(w === sel ? data : false);
+      this.outputs.get(`out${w + 1}`)!.setValue(w === sel ? data : false);
     }
   }
 }
@@ -227,14 +227,14 @@ export class DmuxDevice extends Device {
 export class HalfAdderDevice extends Device {
   constructor(name: string) {
     super(name);
-    this.addInput("a");
-    this.addInput("b");
+    this.addInput("in1");
+    this.addInput("in2");
     this.addOutput("sum");
     this.addOutput("carry");
   }
   step(): void {
-    const a = this.inputs.get("a")!.getValue();
-    const b = this.inputs.get("b")!.getValue();
+    const a = this.inputs.get("in1")!.getValue();
+    const b = this.inputs.get("in2")!.getValue();
     this.outputs.get("sum")!.setValue(a !== b);
     this.outputs.get("carry")!.setValue(a && b);
   }
@@ -243,15 +243,15 @@ export class HalfAdderDevice extends Device {
 export class FullAdderDevice extends Device {
   constructor(name: string) {
     super(name);
-    this.addInput("a");
-    this.addInput("b");
+    this.addInput("in1");
+    this.addInput("in2");
     this.addInput("cin");
     this.addOutput("sum");
     this.addOutput("cout");
   }
   step(): void {
-    const a = this.inputs.get("a")!.getValue();
-    const b = this.inputs.get("b")!.getValue();
+    const a = this.inputs.get("in1")!.getValue();
+    const b = this.inputs.get("in2")!.getValue();
     const c = this.inputs.get("cin")!.getValue();
     this.outputs.get("sum")!.setValue((a !== b) !== c);
     this.outputs.get("cout")!.setValue((a && b) || (a && c) || (b && c));
@@ -261,8 +261,8 @@ export class FullAdderDevice extends Device {
 export class AdderDevice extends Device {
   constructor(name: string, private readonly busSize: number) {
     super(name);
-    addBus((p) => this.addInput(p), "a", busSize);
-    addBus((p) => this.addInput(p), "b", busSize);
+    addBus((p) => this.addInput(p), "in1", busSize);
+    addBus((p) => this.addInput(p), "in2", busSize);
     this.addInput("cin");
     addBus((p) => this.addOutput(p), "sum", busSize);
     this.addOutput("cout");
@@ -270,8 +270,8 @@ export class AdderDevice extends Device {
   step(): void {
     let carry = this.inputs.get("cin")!.getValue();
     for (let i = 0; i < this.busSize; i++) {
-      const a = this.inputs.get(busKey("a", this.busSize, i))!.getValue();
-      const b = this.inputs.get(busKey("b", this.busSize, i))!.getValue();
+      const a = this.inputs.get(busKey("in1", this.busSize, i))!.getValue();
+      const b = this.inputs.get(busKey("in2", this.busSize, i))!.getValue();
       const sum = (a !== b) !== carry;
       carry = (a && b) || (a && carry) || (b && carry);
       this.outputs.get(busKey("sum", this.busSize, i))!.setValue(sum);
@@ -285,10 +285,10 @@ export class AluDevice extends Device {
   constructor(name: string, private readonly busSize: number) {
     super(name);
     this.mask = (1 << busSize) - 1;
-    addBus((p) => this.addInput(p), "a", busSize);
-    addBus((p) => this.addInput(p), "b", busSize);
+    addBus((p) => this.addInput(p), "in1", busSize);
+    addBus((p) => this.addInput(p), "in2", busSize);
     addBus((p) => this.addInput(p), "op", 3);
-    addBus((p) => this.addOutput(p), "y", busSize);
+    addBus((p) => this.addOutput(p), "out", busSize);
     this.addOutput("zf");
     this.addOutput("nf");
   }
@@ -296,8 +296,8 @@ export class AluDevice extends Device {
     let a = 0;
     let b = 0;
     for (let i = 0; i < this.busSize; i++) {
-      if (this.inputs.get(busKey("a", this.busSize, i))!.getValue()) a |= 1 << i;
-      if (this.inputs.get(busKey("b", this.busSize, i))!.getValue()) b |= 1 << i;
+      if (this.inputs.get(busKey("in1", this.busSize, i))!.getValue()) a |= 1 << i;
+      if (this.inputs.get(busKey("in2", this.busSize, i))!.getValue()) b |= 1 << i;
     }
     let op = 0;
     for (let i = 0; i < 3; i++) {
@@ -315,7 +315,7 @@ export class AluDevice extends Device {
       case 7: res = (a + 1) & this.mask; break;      // INC
     }
     for (let i = 0; i < this.busSize; i++) {
-      this.outputs.get(busKey("y", this.busSize, i))!.setValue(((res >>> i) & 1) === 1);
+      this.outputs.get(busKey("out", this.busSize, i))!.setValue(((res >>> i) & 1) === 1);
     }
     this.outputs.get("zf")!.setValue(res === 0);
     this.outputs.get("nf")!.setValue(((res >>> (this.busSize - 1)) & 1) === 1);
@@ -326,17 +326,17 @@ export class DffDevice extends Device {
   private internalValue = false;
   constructor(name: string) {
     super(name);
-    this.addInput("d");
-    this.addOutput("q");
+    this.addInput("in");
+    this.addOutput("out");
   }
   override isSequential(): boolean {
     return true;
   }
   step(): void {
-    this.outputs.get("q")!.setValue(this.internalValue);
+    this.outputs.get("out")!.setValue(this.internalValue);
   }
   override postStep(): void {
-    this.internalValue = this.inputs.get("d")!.getValue();
+    this.internalValue = this.inputs.get("in")!.getValue();
   }
   override reset(): void {
     super.reset();
@@ -349,22 +349,22 @@ export class RegisterDevice extends Device {
   constructor(name: string, private readonly busSize: number) {
     super(name);
     this.internalBits = new Array(busSize).fill(false);
-    addBus((p) => this.addInput(p), "d", busSize);
-    this.addInput("wen");
-    addBus((p) => this.addOutput(p), "q", busSize);
+    addBus((p) => this.addInput(p), "in", busSize);
+    this.addInput("load");
+    addBus((p) => this.addOutput(p), "out", busSize);
   }
   override isSequential(): boolean {
     return true;
   }
   step(): void {
     for (let i = 0; i < this.busSize; i++) {
-      this.outputs.get(busKey("q", this.busSize, i))!.setValue(this.internalBits[i]);
+      this.outputs.get(busKey("out", this.busSize, i))!.setValue(this.internalBits[i]);
     }
   }
   override postStep(): void {
-    if (this.inputs.get("wen")!.getValue()) {
+    if (this.inputs.get("load")!.getValue()) {
       for (let i = 0; i < this.busSize; i++) {
-        this.internalBits[i] = this.inputs.get(busKey("d", this.busSize, i))!.getValue();
+        this.internalBits[i] = this.inputs.get(busKey("in", this.busSize, i))!.getValue();
       }
     }
   }
@@ -380,10 +380,10 @@ export class RamDevice extends Device {
   constructor(name: string, private readonly words: number, private readonly busSize: number) {
     super(name);
     this.addrBits = Math.round(Math.log2(words));
-    addBus((p) => this.addInput(p), "wdata", busSize);
+    addBus((p) => this.addInput(p), "in", busSize);
     addBus((p) => this.addInput(p), "addr", this.addrBits);
-    this.addInput("wen");
-    addBus((p) => this.addOutput(p), "rdata", busSize);
+    this.addInput("load");
+    addBus((p) => this.addOutput(p), "out", busSize);
   }
   override isSequential(): boolean {
     return true;
@@ -401,15 +401,15 @@ export class RamDevice extends Device {
     const addr = this.readAddress();
     const word = this.mem.get(addr);
     for (let i = 0; i < this.busSize; i++) {
-      this.outputs.get(busKey("rdata", this.busSize, i))!.setValue(word ? word[i] : false);
+      this.outputs.get(busKey("out", this.busSize, i))!.setValue(word ? word[i] : false);
     }
   }
   override postStep(): void {
-    if (this.inputs.get("wen")!.getValue()) {
+    if (this.inputs.get("load")!.getValue()) {
       const addr = this.readAddress();
       const word = new Array<boolean>(this.busSize);
       for (let i = 0; i < this.busSize; i++) {
-        word[i] = this.inputs.get(busKey("wdata", this.busSize, i))!.getValue();
+        word[i] = this.inputs.get(busKey("in", this.busSize, i))!.getValue();
       }
       this.mem.set(addr, word);
     }
@@ -425,28 +425,28 @@ export class PcDevice extends Device {
   constructor(name: string, private readonly busSize: number) {
     super(name);
     this.internalBits = new Array(busSize).fill(false);
-    addBus((p) => this.addInput(p), "target", busSize);
+    addBus((p) => this.addInput(p), "in", busSize);
     this.addInput("load");
     this.addInput("rst");
-    addBus((p) => this.addOutput(p), "pc", busSize);
+    addBus((p) => this.addOutput(p), "out", busSize);
   }
   override isSequential(): boolean {
     return true;
   }
   step(): void {
     for (let i = 0; i < this.busSize; i++) {
-      this.outputs.get(busKey("pc", this.busSize, i))!.setValue(this.internalBits[i]);
+      this.outputs.get(busKey("out", this.busSize, i))!.setValue(this.internalBits[i]);
     }
   }
   override postStep(): void {
-    // 优先级：rst > load > pc + 1
+    // 优先级：rst > load > out + 1
     if (this.inputs.get("rst")!.getValue()) {
       this.internalBits.fill(false);
       return;
     }
     if (this.inputs.get("load")!.getValue()) {
       for (let i = 0; i < this.busSize; i++) {
-        this.internalBits[i] = this.inputs.get(busKey("target", this.busSize, i))!.getValue();
+        this.internalBits[i] = this.inputs.get(busKey("in", this.busSize, i))!.getValue();
       }
       return;
     }
@@ -474,10 +474,10 @@ export class RegFileDevice extends Device {
     addBus((p) => this.addInput(p), "raddr1", 2);
     addBus((p) => this.addInput(p), "raddr2", 2);
     addBus((p) => this.addInput(p), "waddr", 2);
-    addBus((p) => this.addInput(p), "wdata", 16);
-    this.addInput("wen");
-    addBus((p) => this.addOutput(p), "rdata1", 16);
-    addBus((p) => this.addOutput(p), "rdata2", 16);
+    addBus((p) => this.addInput(p), "in", 16);
+    this.addInput("load");
+    addBus((p) => this.addOutput(p), "out1", 16);
+    addBus((p) => this.addOutput(p), "out2", 16);
   }
   override isSequential(): boolean {
     return true;
@@ -492,15 +492,15 @@ export class RegFileDevice extends Device {
     const r1 = this.regs[this.readIdx("raddr1")];
     const r2 = this.regs[this.readIdx("raddr2")];
     for (let i = 0; i < 16; i++) {
-      this.outputs.get(`rdata1[${i}]`)!.setValue(r1[i]);
-      this.outputs.get(`rdata2[${i}]`)!.setValue(r2[i]);
+      this.outputs.get(`out1[${i}]`)!.setValue(r1[i]);
+      this.outputs.get(`out2[${i}]`)!.setValue(r2[i]);
     }
   }
   override postStep(): void {
-    if (this.inputs.get("wen")!.getValue()) {
+    if (this.inputs.get("load")!.getValue()) {
       const w = this.readIdx("waddr");
       for (let i = 0; i < 16; i++) {
-        this.regs[w][i] = this.inputs.get(`wdata[${i}]`)!.getValue();
+        this.regs[w][i] = this.inputs.get(`in[${i}]`)!.getValue();
       }
     }
   }

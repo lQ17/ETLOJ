@@ -352,7 +352,7 @@ function HardwareLabDetailInner({ rawKey }: { rawKey?: string }) {
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <div className="hw-locked-toolbar">
         <Tag size="small" color="gray" style={{ fontFamily: "monospace" }}>
-          {activeMission.key}.v
+          {activeMission.key}
         </Tag>
         <span style={{ fontSize: 12, color: "var(--color-text-3)" }}>
           只读预览
@@ -460,11 +460,12 @@ function HardwareLabDetailInner({ rawKey }: { rawKey?: string }) {
               />
             </div>
           </Tabs.TabPane>
-          <Tabs.TabPane key="editor" title="HDL 编辑">
+          <Tabs.TabPane key="editor" title="电路编辑">
             <div style={{ height: "calc(100vh - 200px)" }}>
               {missionUnlocked ? (
                 <HdlEditor
                   missionKey={activeMission.key}
+                  missionIface={activeMission.iface}
                   code={displayedCode}
                   onChange={handleCodeChange}
                   diagnostics={verifyResult?.diagnostics ?? []}
@@ -646,6 +647,7 @@ function HardwareLabDetailInner({ rawKey }: { rawKey?: string }) {
               >
                 <HdlEditor
                   missionKey={activeMission.key}
+                  missionIface={activeMission.iface}
                   code={displayedCode}
                   onChange={handleCodeChange}
                   diagnostics={verifyResult?.diagnostics ?? []}
